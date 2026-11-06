@@ -1,4 +1,4 @@
-﻿// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
+// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测（站点有 Cloudflare 托管挑战，页面路径对命令行一律 403，
@@ -171,7 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
-const SCRIPT_VER = 'javrate v7 (2026-11-07 02:3x) 忽略Range取全片';
+const SCRIPT_VER = 'javrate v8 (2026-11-07 02:4x) 流式分片优先';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -878,14 +878,28 @@ export default class JavRate extends Spider {
     const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
 
     if (act === 'seg') {
-      // 实测坑：App 的代理层会带 Range: bytes=0-2047 探测，
-      // 若原样透传并返回 206 却不给 Content-Range，播放器算不出总长直接放弃（只收到 2KB）。
-      // 所以这里**忽略 Range**，永远取完整分片并以 200 返回，让播放器自己切。
+      // 优先使用宿主的流式接口，避免把整段视频复制进 QuickJS 内存；
+      // 没有 openStream 时再退回 buffer:3 的完整字节模式。
       if (HITS.length < 12) hit('   参数: ' + Object.keys(p).join(','));
+      const streamHeaders = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
+      if (typeof this.net.openStream === 'function') {
+        try {
+          const handle = await this.net.openStream(withTok, {
+            headers: streamHeaders, timeout: 25000, callTimeout: 0
+          });
+          hit('   → seg stream');
+          return [200, 'video/mp2t', handle, {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store'
+          }];
+        } catch (e) {
+          hit('   → stream 失败，改 buffer');
+        }
+      }
+      // 不透传 App 的 Range 探测；否则会得到 2KB 206 且缺 Content-Range。
       try {
         const r = await this.net.req(withTok, {
-          headers: { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' },
-          buffer: 3, timeout: 25000, callTimeout: 30000
+          headers: streamHeaders, buffer: 3, timeout: 25000, callTimeout: 30000
         });
         const code = Number(r && r.code) || 0;
         const buf = r && r.content;
