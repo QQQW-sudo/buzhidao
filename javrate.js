@@ -171,7 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
-const SCRIPT_VER = 'javrate v9 (2026-11-07 03:0x) Range完整回传';
+const SCRIPT_VER = 'javrate v10 (2026-11-07 03:1x) 多画质直出';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -1026,6 +1026,42 @@ export default class JavRate extends Spider {
       const diag = 'proxyUrl=' + (typeof this.proxyUrl) + '；本地端口=' + (LOCAL.port || '未检测到');
       return { parse: 1, url: pageUrl, header: header, msg: '本地代理不可用（' + diag + '）' };
     }
+
+    // 将 master 中的各变体拆成 FongMi 原生画质列表，避免 ExoPlayer 自己解析
+    // 本地代理改写后的 master 时丢掉画质信息。
+    try {
+      const mr = await this.net.req(pu, {
+        headers: { 'User-Agent': ua }, timeout: 12000, callTimeout: 16000
+      });
+      const mt = str(mr && mr.content);
+      if ((Number(mr && mr.code) || 0) >= 200 && /^\s*#EXTM3U/i.test(mt)) {
+        const ls = mt.split(/\r?\n/);
+        const values = [];
+        for (let i = 0; i < ls.length; i++) {
+          if (!/^#EXT-X-STREAM-INF/i.test(ls[i])) continue;
+          let v = '';
+          for (let j = i + 1; j < ls.length; j++) {
+            const q = ls[j].trim();
+            if (!q) continue;
+            if (q.charAt(0) === '#') break;
+            v = q; break;
+          }
+          if (!v) continue;
+          const rm = /RESOLUTION\s*=\s*\d+x(\d+)/i.exec(ls[i]);
+          const name = rm ? rm[1] + 'P' : '线路' + (values.length + 1);
+          values.push({ n: name, v: v });
+        }
+        if (values.length > 1) {
+          values.sort((a, b) => Number(b.n) - Number(a.n));
+          return {
+            parse: 0,
+            url: { values: values, position: 0 },
+            header: { 'User-Agent': ua },
+            format: 'application/x-mpegURL'
+          };
+        }
+      }
+    } catch (e) { }
 
     return {
       parse: 0,
