@@ -171,7 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
-const SCRIPT_VER = 'javrate v6 (2026-11-07 02:2x) 分片真转发';
+const SCRIPT_VER = 'javrate v7 (2026-11-07 02:3x) 忽略Range取全片';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -507,6 +507,9 @@ export default class JavRate extends Spider {
     let port = 0;
     try { port = await this.detectPort(); } catch (e) { }
     L.push('② 本地服务端口：' + (port || '未检测到（局域网服务可能没开）'));
+    try {
+      L.push('   流式接口：openStream=' + (typeof this.net.openStream) + ' / stream=' + (typeof this.net.stream) + ' / req=' + (typeof this.net.req));
+    } catch (e) { }
     if (!port) {
       L.push('');
       L.push('→ 没有本地服务，代理用不了，只能退回网页播放');
@@ -875,28 +878,24 @@ export default class JavRate extends Spider {
     const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
 
     if (act === 'seg') {
-      // 实测：返回 302 后播放器不再继续（只请求了 1 个分片就放弃），
-      // 所以改成真转发字节。QuickJS 用 buffer:3 取 ArrayBuffer 原样返回。
-      const rangeH = p.range ? { 'Range': str(p.range) } : {};
-      const segHeaders = {
-        'User-Agent': ua,
-        'Referer': ROOT + '/',
-        'Accept': '*/*'
-      };
-      const extraKeys = Object.keys(rangeH);
-      for (let i = 0; i < extraKeys.length; i++) segHeaders[extraKeys[i]] = rangeH[extraKeys[i]];
-
+      // 实测坑：App 的代理层会带 Range: bytes=0-2047 探测，
+      // 若原样透传并返回 206 却不给 Content-Range，播放器算不出总长直接放弃（只收到 2KB）。
+      // 所以这里**忽略 Range**，永远取完整分片并以 200 返回，让播放器自己切。
+      if (HITS.length < 12) hit('   参数: ' + Object.keys(p).join(','));
       try {
         const r = await this.net.req(withTok, {
-          headers: segHeaders, buffer: 3, timeout: 20000, callTimeout: 25000
+          headers: { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' },
+          buffer: 3, timeout: 25000, callTimeout: 30000
         });
         const code = Number(r && r.code) || 0;
         const buf = r && r.content;
         const len = buf && (buf.byteLength || buf.length) || 0;
         hit('   → seg HTTP ' + code + ' / ' + len + 'B');
         if (code >= 200 && code < 300 && len) {
-          return [code, 'video/mp2t', buf, {
-            'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
+          return [200, 'video/mp2t', buf, {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+            'Content-Length': String(len)
           }];
         }
         return [code || 502, 'text/plain', ''];
@@ -987,6 +986,7 @@ export default class JavRate extends Spider {
     };
   }
 }
+
 
 
 
