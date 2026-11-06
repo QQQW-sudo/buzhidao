@@ -889,7 +889,7 @@ export default class JavRate extends Spider {
       if (typeof this.net.openStream === 'function') {
         try {
           const handle = await this.net.openStream(withTok, {
-            headers: streamHeaders, timeout: 25000, callTimeout: 0
+            headers: streamHeaders, timeout: 60000, callTimeout: 0
           });
           hit('   → seg stream');
           return [200, 'video/mp2t', handle, {
@@ -903,7 +903,7 @@ export default class JavRate extends Spider {
       // 不透传 App 的 Range 探测；否则会得到 2KB 206 且缺 Content-Range。
       try {
         const r = await this.net.req(withTok, {
-          headers: streamHeaders, buffer: 3, timeout: 25000, callTimeout: 30000
+          headers: streamHeaders, buffer: 3, timeout: 60000, callTimeout: 75000
         });
         const code = Number(r && r.code) || 0;
         const buf = r && r.content;
