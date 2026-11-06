@@ -26,6 +26,24 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "memojav_v1",
+      "name": "MemoJav",
+      "type": 3,
+      "api": "./memojav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "av01_v1",
+      "name": "AV01",
+      "type": 3,
+      "api": "./av01.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -83,6 +101,38 @@
       ],
       "exclude": [
         ".*(?:ads|preview|trailer|sample|idol-icon).*"
+      ]
+    },
+    {
+      "name": "MemoJav HLS",
+      "hosts": [
+        "memojav.org",
+        "memojav.net",
+        "video10.memojav.net"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|m4s|mp4)(?:\\?.*)?",
+        ".*/stream/.*/(?:master|index)[^/]*\\.m3u8(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:preview|trailer|sample|ads).*"
+      ]
+    },
+    {
+      "name": "AV01 媒体",
+      "hosts": [
+        "av01.media",
+        "av01.tv",
+        "av01.xyz",
+        "customers.iw01.xyz",
+        "files.iw01.xyz"
+      ],
+      "regex": [
+        ".*/api/v1/videos/\\d+/manifest/.*\\.m3u8(?:\\?.*)?",
+        ".*\\.(?:m3u8|m4s|mp4)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer|sample).*"
       ]
     }
   ],
@@ -173,6 +223,43 @@
       "header": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
         "Referer": "https://airav.io/"
+      }
+    },
+    {
+      "host": "memojav.org",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Referer": "https://memojav.org/"
+      }
+    },
+    {
+      "host": "video10.memojav.net",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://memojav.org/"
+      }
+    },
+    {
+      "host": "www.av01.media",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.av01.media/cn"
+      }
+    },
+    {
+      "host": "static.av01.tv",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://www.av01.media/"
+      }
+    },
+    {
+      "host": "customers.iw01.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://www.av01.media/"
       }
     }
   ]
