@@ -1,4 +1,4 @@
-// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
+﻿// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测（站点有 Cloudflare 托管挑战，页面路径对命令行一律 403，
@@ -168,6 +168,8 @@ const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,image
 // type_id 直接就是分类路径模板，{p} 会被替换成页码
 // 播放上下文（播放器配置 + token 缓存），按 movieId 存
 const CTX = {};
+// 本地代理：端口与站点 key 只探测一次
+const LOCAL = { port: 0, siteKey: '' };
 
 const CLASSES = [
   { type_id: '/movie/new/{p}/', type_name: '最新更新' },
@@ -554,20 +556,14 @@ export default class JavRate extends Spider {
     return m ? m[0] : '';
   }
 
-  /* ============ 播放：token 每 30 秒过期 + 分片是相对路径 ============
-     站点自己的做法（从 player-v2 JS 里扒出来的）：
-       - 每个请求都由 hls.js 的自定义 loader 现场拼 ?token=&expires=&token_path=
-       - token 由 POST /api/token/generate 下发，签名 = HMAC-SHA256(apiSecret, "movieId|时间戳|sessionId") 再 base64
-     所以外部播放器无法直连。这里按 FongMi 官方 proxy 接口做本地代理：
-       playlist 走本代理重写，分片也走本代理，取数据前现造一个新 token。
+  /* ============ 本地代理地址构建 ============
+     FongMi 新版有 this.proxyUrl()，5.8.7 没有。但 /proxy 端点本身一直在（BaseLoader.proxy），
+     所以这里三级策略：
+       1) 有 proxyUrl 就直接用
+       2) 否则自己拼 http://127.0.0.1:<port>/proxy?...
+       3) 都不行 → 退回 parse:1
+     拼出来的地址会当场请求一次验证（要能拿回 #EXTM3U 才算数）。
   */
-  proxyUrlFor(params) {
-    try {
-      if (typeof this.proxyUrl === 'function') return this.proxyUrl(params);
-    } catch (e) { }
-    return '';
-  }
-
   parseConfig(phtml, playerUrl) {
     const s = str(phtml);
     const get1 = (re) => { const m = re.exec(s); return m ? m[1] : ''; };
@@ -645,6 +641,82 @@ export default class JavRate extends Spider {
     return q;
   }
 
+  localPort() {
+    if (LOCAL.port) return LOCAL.port;
+    return 0;
+  }
+
+  async detectPort() {
+    if (LOCAL.port) return LOCAL.port;
+    const ua = this.getUA();
+    // 服务埠从 9978 起，取第一个可用的
+    for (let p = 9978; p <= 9990; p++) {
+      try {
+        const r = await this.net.req('http://127.0.0.1:' + p + '/device', {
+          headers: { 'User-Agent': ua }, timeout: 1200, callTimeout: 1600
+        });
+        const code = Number(r && r.code) || 0;
+        const body = str(r && r.content);
+        if (code === 200 && body.indexOf('uuid') >= 0) {
+          LOCAL.port = p;
+          return p;
+        }
+      } catch (e) { }
+    }
+    return 0;
+  }
+
+  // 拼本地代理地址；params 只放我们自己的键（不要用 do，避免和 App 的 do 冲突）
+  manualProxyUrl(port, siteKey, params) {
+    let url = 'http://127.0.0.1:' + port + '/proxy?do=js';
+    if (siteKey) url += '&siteKey=' + encodeURIComponent(siteKey);
+    const keys = Object.keys(params);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      url += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(str(params[k]));
+    }
+    return url;
+  }
+
+  // 取一个可用的代理地址（会验证）；失败返回空串
+  async buildProxyUrl(params) {
+    // 1) 原生接口
+    try {
+      if (typeof this.proxyUrl === 'function') {
+        const u = this.proxyUrl(params);
+        if (u) return u;
+      }
+    } catch (e) { }
+
+    // 2) 自己拼
+    const port = await this.detectPort();
+    if (!port) { LOCAL.port = 0; return ''; }
+    LOCAL.port = port;
+    const keys = LOCAL.siteKey ? [LOCAL.siteKey] : ['javrate_v1', 'javrate', ''];
+    for (let i = 0; i < keys.length; i++) {
+      const u = this.manualProxyUrl(port, keys[i], params);
+      const ok = await this.testProxyUrl(u);
+      if (ok) {
+        LOCAL.siteKey = keys[i];
+        return u;
+      }
+    }
+    return '';
+  }
+
+  async testProxyUrl(u) {
+    try {
+      const r = await this.net.req(u, {
+        headers: { 'User-Agent': this.getUA() }, timeout: 8000, callTimeout: 10000
+      });
+      const code = Number(r && r.code) || 0;
+      const body = str(r && r.content);
+      return code >= 200 && code < 300 && /^\s*#EXTM3U/i.test(body);
+    } catch (e) {
+      return false;
+    }
+  }
+
   stripTok(u) {
     const s = str(u).replace(/&amp;/g, '&');
     const i = s.indexOf('?');
@@ -653,21 +725,23 @@ export default class JavRate extends Spider {
     return s.slice(0, i) + (keep.length ? '?' + keep.join('&') : '');
   }
 
-  // 把 m3u8 里的一行改写成代理地址
-  wrapLine(raw, base, mid) {
+  // 把 m3u8 里的一行改写成代理地址（同步版：只在已知站点 key 后才能用）
+  wrapLineSync(raw, base, mid) {
     let abs = str(raw).replace(/&amp;/g, '&');
     if (!/^https?:\/\//i.test(abs)) {
       abs = abs.charAt(0) === '/' ? (base.match(/^https?:\/\/[^/]+/i) || [ROOT])[0] + abs : base + abs;
     }
     abs = this.stripTok(abs);
-    const isPlaylist = /\.m3u8(?:$|\?)/i.test(abs);
-    const pu = this.proxyUrlFor({ do: isPlaylist ? 'pl' : 'seg', m: mid, u: abs });
-    return pu || abs;
+    const act = /\.m3u8(?:$|\?)/i.test(abs) ? 'pl' : 'seg';
+    if (LOCAL.port) {
+      return this.manualProxyUrl(LOCAL.port, LOCAL.siteKey, { act: act, m: mid, u: abs });
+    }
+    return abs;
   }
 
   async proxy(params) {
     const p = params || {};
-    const job = str(p.do);
+    const act = str(p.act);
     const target = str(p.u);
     const mid = str(p.m);
     if (!target) return [404, 'text/plain', 'missing url'];
@@ -680,21 +754,20 @@ export default class JavRate extends Spider {
     const ua = this.getUA();
     const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
 
-    if (job === 'seg') {
+    if (act === 'seg') {
       try {
         const handle = await this.net.openStream(withTok, {
           headers: headers, timeout: 20000, callTimeout: 0
         });
         return [200, 'video/mp2t', handle, {
-          'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-store'
+          'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
         }];
       } catch (e) {
         return [502, 'text/plain', 'segment failed'];
       }
     }
 
-    // playlist：取回后把每一行改写成代理地址
+    // playlist
     try {
       const r = await this.net.req(withTok, { headers: headers, timeout: 12000, callTimeout: 16000 });
       const code = Number(r && r.code) || 0;
@@ -710,15 +783,13 @@ export default class JavRate extends Spider {
         const t = line.trim();
         if (!t) { out.push(line); continue; }
         if (t.charAt(0) === '#') {
-          // EXT-X-MAP / EXT-X-KEY 里的 URI 也要改写
-          out.push(line.replace(/URI="([^"]+)"/gi, (m0, u1) => 'URI="' + this.wrapLine(u1, base, mid) + '"'));
+          out.push(line.replace(/URI="([^"]+)"/gi, (m0, u1) => 'URI="' + this.wrapLineSync(u1, base, mid) + '"'));
           continue;
         }
-        out.push(this.wrapLine(t, base, mid));
+        out.push(this.wrapLineSync(t, base, mid));
       }
       return [200, 'application/vnd.apple.mpegurl', out.join('\n'), {
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'no-store'
+        'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
       }];
     } catch (e) {
       return [502, 'text/plain', 'playlist error'];
@@ -755,20 +826,17 @@ export default class JavRate extends Spider {
     if (!phtml) return { parse: 1, url: playerUrl, header: header, msg: '播放器页打不开' };
 
     const cfg = this.parseConfig(phtml, playerUrl);
-    if (!cfg) {
-      return { parse: 1, url: pageUrl, header: header, msg: '播放器配置解析失败（站点结构可能变了）' };
-    }
+    if (!cfg) return { parse: 1, url: pageUrl, header: header, msg: '播放器配置解析失败（站点结构可能变了）' };
     CTX[cfg.movieId] = cfg;
 
-    // 先真造一次 token，确认签名/接口这条链是通的
     const tok = await this.mintToken(cfg);
-    if (!tok) {
-      return { parse: 1, url: pageUrl, header: header, msg: '取 token 失败（签名接口被拒）' };
-    }
+    if (!tok) return { parse: 1, url: pageUrl, header: header, msg: '取 token 失败（签名接口被拒）' };
 
-    const pu = this.proxyUrlFor({ do: 'pl', m: cfg.movieId, u: cfg.master });
+    // 构建代理地址并当场验证（验证会真的走一遍 token + 改写）
+    const pu = await this.buildProxyUrl({ act: 'pl', m: cfg.movieId, u: cfg.master });
     if (!pu) {
-      return { parse: 1, url: pageUrl, header: header, msg: '当前环境不支持本地代理（proxyUrl 不可用）' };
+      const diag = 'proxyUrl=' + (typeof this.proxyUrl) + '；本地端口=' + (LOCAL.port || '未检测到');
+      return { parse: 1, url: pageUrl, header: header, msg: '本地代理不可用（' + diag + '）' };
     }
 
     return {
@@ -779,4 +847,5 @@ export default class JavRate extends Spider {
     };
   }
 }
+
 
