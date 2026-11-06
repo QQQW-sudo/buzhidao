@@ -508,12 +508,13 @@ export default class JavRate extends Spider {
       }
     }
 
-    // 3) 默认：交给应用内播放器页（浏览器会自己补 token）
+    // 3) 默认：交给应用内网页（用详情页最稳——页面里本身就嵌着播放器，
+    //    FongMi 的 WebView 打开后点一下播放即可；播放器页也可，但没有外壳时兼容性更差）
     return {
       parse: 1,
-      url: playerUrl,
+      url: pageUrl,
       header: header,
-      msg: '该站播放地址的 token 只对单次请求有效、且分片是相对路径，播放器无法自动补 token；已改用应用内网页播放（画质由站点播放器提供）'
+      msg: '该站播放地址的 token 由站点 JS 逐条补到分片上，FongMi 播放器无法自动补，已改用应用内网页播放'
     };
   }
 }
