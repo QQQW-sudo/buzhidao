@@ -1,0 +1,48 @@
+{
+  "sites": [
+    {
+      "key": "missav_verify_diagnostic_v4",
+      "name": "MissAV · 验证误判排查版 v4",
+      "type": 3,
+      "api": "./missav_v4.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "javguru_lines_v6",
+      "name": "Jav.Guru · 独立线路切换 v6",
+      "type": 3,
+      "api": "./javguru_v6.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    }
+  ],
+  "rules": [
+    {
+      "name": "MissAV 媒体嗅探（后备）",
+      "hosts": [
+        "missav.ai"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer).*"
+      ]
+    },
+    {
+      "name": "JavGuru 媒体嗅探",
+      "hosts": [
+        "jav.guru"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer).*"
+      ]
+    }
+  ]
+}
