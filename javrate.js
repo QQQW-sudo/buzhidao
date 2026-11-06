@@ -1,4 +1,4 @@
-﻿// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
+// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测（站点有 Cloudflare 托管挑战，页面路径对命令行一律 403，
@@ -755,6 +755,18 @@ export default class JavRate extends Spider {
     const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
 
     if (act === 'seg') {
+      // 分片不再由 JS 搬字节（QuickJS 逐块转发既慢又可能没有 openStream），
+      // 直接 302 到带新 token 的 CDN 地址，让播放器自己去拉：
+      //   · 字节不经过插件，速度等于直连
+      //   · token 在重定向那一刻才生成，28 秒窗口足够
+      // 若运行环境支持 openStream，则保留直连流模式作为备选（配置 LOCAL.stream=true）
+      if (!LOCAL.stream) {
+        return [302, 'text/plain', '', {
+          'Location': withTok,
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store'
+        }];
+      }
       try {
         const handle = await this.net.openStream(withTok, {
           headers: headers, timeout: 20000, callTimeout: 0
@@ -763,7 +775,11 @@ export default class JavRate extends Spider {
           'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
         }];
       } catch (e) {
-        return [502, 'text/plain', 'segment failed'];
+        // openStream 不可用就退回 302
+        return [302, 'text/plain', '', {
+          'Location': withTok,
+          'Access-Control-Allow-Origin': '*'
+        }];
       }
     }
 
