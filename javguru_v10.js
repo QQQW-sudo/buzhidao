@@ -867,20 +867,26 @@ export default class JavGuru extends Spider {
       }
     }
 
-    // 3) 未校验通过但确实有候选：仍然给出（FongMi 侧可能带 Cookie 成功）
-    for (let i = 0; i < cands.length; i++) {
+    // 3) 校验全部失败，或者是混淆播放器（根本没有可提取的 m3u8）：
+    //    不再把可能已失效的地址丢给播放器（那样只会黑屏、没有任何提示），
+    //    改为交给 WebView 嗅探真实托管页，并把原因带上。
+    const tried = [];
+    let hasCandidate = false;
+    for (let i = 0; i < cands.length && i < 4; i++) {
       const c = cands[i];
       if (DECOY.test(c.url)) continue;
       if (!/\.(?:m3u8|txt)(?:\?|$)/i.test(c.url)) continue;
-      return { parse: 0, url: c.url, header: { 'User-Agent': ua, 'Referer': embed.embedUrl } };
+      hasCandidate = true;
+      const ok = await this.verifyHls(c.url, embed.embedUrl);
+      tried.push((ok ? 'OK ' : 'X ') + c.url.split('/')[2]);
     }
-
-    // 4) 兜底：把真实托管页交给应用 WebView 嗅探（WASM 混淆类只能这样）
     return {
       parse: 1,
       url: embed.embedUrl || line.url,
       header: { 'User-Agent': ua, 'Referer': ROOT + '/' },
-      msg: '该线路为脚本混淆播放器，已改用网页嗅探：' + (embed.embedUrl || line.url)
+      msg: hasCandidate
+        ? '解析到地址但请求全部失败（' + tried.slice(0, 3).join(' / ') + '），已改用网页嗅探'
+        : '该线路为脚本混淆播放器，已改用网页嗅探：' + (embed.embedUrl || line.url)
     };
   }
 }
