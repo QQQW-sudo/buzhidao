@@ -29,11 +29,146 @@
 //     不依赖 CSS 类名，站点改版也能活。
 import { Spider } from 'catvod';
 
+// ===== 内置 SHA-256 / HMAC-SHA256 / Base64（QuickJS 无 WebCrypto）=====
+
+const K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function rotr(x, n) { return ((x >>> n) | (x << (32 - n))) >>> 0; }
+
+function sha256(bytes) {
+  const len = bytes.length;
+  const bitLen = len * 8;
+  // padding: 0x80 + zeros + 64bit length
+  let padLen = 64 - ((len + 9) % 64);
+  if (padLen === 64) padLen = 0;
+  const total = len + 9 + padLen;
+  const buf = new Uint8Array(total);
+  buf.set(bytes, 0);
+  buf[len] = 0x80;
+  // 长度按 64bit 大端写入（高 32 位对 <512MB 恒为 0）
+  const hi = Math.floor(bitLen / 4294967296);
+  const lo = bitLen >>> 0;
+  buf[total - 8] = (hi >>> 24) & 255;
+  buf[total - 7] = (hi >>> 16) & 255;
+  buf[total - 6] = (hi >>> 8) & 255;
+  buf[total - 5] = hi & 255;
+  buf[total - 4] = (lo >>> 24) & 255;
+  buf[total - 3] = (lo >>> 16) & 255;
+  buf[total - 2] = (lo >>> 8) & 255;
+  buf[total - 1] = lo & 255;
+
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < total; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      const j = off + i * 4;
+      w[i] = ((buf[j] << 24) | (buf[j + 1] << 16) | (buf[j + 2] << 8) | buf[j + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;
+      const s1 = (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+      const ch = ((e & f) ^ (~e & g)) >>> 0;
+      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+
+  const out = new Uint8Array(32);
+  const hs = [h0, h1, h2, h3, h4, h5, h6, h7];
+  for (let i = 0; i < 8; i++) {
+    out[i * 4] = (hs[i] >>> 24) & 255;
+    out[i * 4 + 1] = (hs[i] >>> 16) & 255;
+    out[i * 4 + 2] = (hs[i] >>> 8) & 255;
+    out[i * 4 + 3] = hs[i] & 255;
+  }
+  return out;
+}
+
+function utf8(s) {
+  const str = String(s);
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let c = str.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 63)); }
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+      const c2 = str.charCodeAt(i + 1);
+      const cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+      out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+      i++;
+    } else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+  }
+  return new Uint8Array(out);
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function base64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b1 = bytes[i], b2 = bytes[i + 1], b3 = bytes[i + 2];
+    out += B64.charAt(b1 >> 2);
+    out += B64.charAt(((b1 & 3) << 4) | ((b2 === undefined ? 0 : b2) >> 4));
+    out += b2 === undefined ? '=' : B64.charAt(((b2 & 15) << 2) | ((b3 === undefined ? 0 : b3) >> 6));
+    out += b3 === undefined ? '=' : B64.charAt(b3 & 63);
+  }
+  return out;
+}
+
+function hmacSha256(keyBytes, msgBytes) {
+  const block = 64;
+  let key = keyBytes;
+  if (key.length > block) key = sha256(key);
+  const k = new Uint8Array(block);
+  k.set(key, 0);
+
+  const ipad = new Uint8Array(block + msgBytes.length);
+  const opad = new Uint8Array(block + 32);
+  for (let i = 0; i < block; i++) {
+    ipad[i] = k[i] ^ 0x36;
+    opad[i] = k[i] ^ 0x5c;
+  }
+  ipad.set(msgBytes, block);
+  const inner = sha256(ipad);
+  opad.set(inner, block);
+  return sha256(opad);
+}
+
+// HMAC-SHA256 后取 Base64（站点 Dd() 的等价实现）
+function hmacB64(secret, msg) {
+  return base64(hmacSha256(utf8(secret), utf8(msg)));
+}
+
 const ROOT = 'https://www.javrate.com';
 const DEFAULT_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
 
 // type_id 直接就是分类路径模板，{p} 会被替换成页码
+// 播放上下文（播放器配置 + token 缓存），按 movieId 存
+const CTX = {};
+
 const CLASSES = [
   { type_id: '/movie/new/{p}/', type_name: '最新更新' },
   { type_id: '/movie/new/1-2-{p}/', type_name: '本日優選' },
@@ -419,6 +554,177 @@ export default class JavRate extends Spider {
     return m ? m[0] : '';
   }
 
+  /* ============ 播放：token 每 30 秒过期 + 分片是相对路径 ============
+     站点自己的做法（从 player-v2 JS 里扒出来的）：
+       - 每个请求都由 hls.js 的自定义 loader 现场拼 ?token=&expires=&token_path=
+       - token 由 POST /api/token/generate 下发，签名 = HMAC-SHA256(apiSecret, "movieId|时间戳|sessionId") 再 base64
+     所以外部播放器无法直连。这里按 FongMi 官方 proxy 接口做本地代理：
+       playlist 走本代理重写，分片也走本代理，取数据前现造一个新 token。
+  */
+  proxyUrlFor(params) {
+    try {
+      if (typeof this.proxyUrl === 'function') return this.proxyUrl(params);
+    } catch (e) { }
+    return '';
+  }
+
+  parseConfig(phtml, playerUrl) {
+    const s = str(phtml);
+    const get1 = (re) => { const m = re.exec(s); return m ? m[1] : ''; };
+    const sessionId = get1(/sessionId\s*=\s*'([^']+)'/);
+    const movieId = get1(/movieId:\s*'([^']+)'/);
+    const guidId = get1(/guidId:\s*'([^']+)'/);
+    const apiSecret = get1(/apiSecret:\s*'([^']+)'/);
+    const issuedAt = get1(/apiSecretIssuedAt:\s*(\d+)/);
+    const serverTs = get1(/serverTimestamp\s*=\s*(\d+)/);
+    const signed = get1(/initialSignedUrl:\s*'([^']+)'/) || get1(/signedUrl:\s*'([^']+)'/);
+    if (!sessionId || !movieId || !guidId || !apiSecret || !issuedAt || !signed) return null;
+    // master 地址去掉 token 参数，token 由代理每次现加
+    let master = signed.replace(/&amp;/g, '&');
+    const qi = master.indexOf('?');
+    if (qi >= 0) {
+      const keep = master.slice(qi + 1).split('&')
+        .filter((kv) => kv && !/^(token|expires|token_path)=/.test(kv));
+      master = master.slice(0, qi) + (keep.length ? '?' + keep.join('&') : '');
+    }
+    const drift = serverTs ? (Date.now() - Number(serverTs)) : 0;
+    return {
+      sessionId: sessionId, movieId: movieId, guidId: guidId,
+      apiSecret: apiSecret, issuedAt: Number(issuedAt),
+      master: master, drift: drift, tok: null, playerUrl: playerUrl
+    };
+  }
+
+  async mintToken(ctx) {
+    const now = Date.now();
+    if (ctx.tok && (ctx.tok.expires * 1000 - now) > 8000) return ctx.tok;
+    const w = Math.floor((now - ctx.drift) / 1000);
+    const sig = hmacB64(ctx.apiSecret, ctx.movieId + '|' + w + '|' + ctx.sessionId);
+    const body = JSON.stringify({
+      sessionId: ctx.sessionId,
+      movieId: ctx.movieId,
+      guidId: ctx.guidId,
+      apiSecretIssuedAt: ctx.issuedAt,
+      timestamp: w,
+      url: ctx.playerUrl || (ROOT + '/player/v2'),
+      signature: sig
+    });
+    const ua = this.getUA();
+    try {
+      const r = await this.net.req(ROOT + '/api/token/generate', {
+        method: 'POST',
+        headers: {
+          'User-Agent': ua,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/plain, */*',
+          'Origin': ROOT,
+          'Referer': ctx.playerUrl || (ROOT + '/')
+        },
+        body: body, timeout: 10000, callTimeout: 14000
+      });
+      const code = Number(r && r.code) || 0;
+      const txt = str(r && r.content);
+      if (code >= 200 && code < 300 && txt) {
+        const o = JSON.parse(txt);
+        if (o && o.success && o.data && o.data.token) {
+          ctx.tok = {
+            token: o.data.token,
+            expires: Number(o.data.expires) || 0,
+            tokenPath: o.data.tokenPath || ''
+          };
+          return ctx.tok;
+        }
+      }
+    } catch (e) { }
+    return ctx.tok || null;
+  }
+
+  tokenQuery(tok) {
+    let q = 'token=' + tok.token + '&expires=' + tok.expires;
+    if (tok.tokenPath) q += '&token_path=' + tok.tokenPath;
+    return q;
+  }
+
+  stripTok(u) {
+    const s = str(u).replace(/&amp;/g, '&');
+    const i = s.indexOf('?');
+    if (i < 0) return s;
+    const keep = s.slice(i + 1).split('&').filter((kv) => kv && !/^(token|expires|token_path)=/.test(kv));
+    return s.slice(0, i) + (keep.length ? '?' + keep.join('&') : '');
+  }
+
+  // 把 m3u8 里的一行改写成代理地址
+  wrapLine(raw, base, mid) {
+    let abs = str(raw).replace(/&amp;/g, '&');
+    if (!/^https?:\/\//i.test(abs)) {
+      abs = abs.charAt(0) === '/' ? (base.match(/^https?:\/\/[^/]+/i) || [ROOT])[0] + abs : base + abs;
+    }
+    abs = this.stripTok(abs);
+    const isPlaylist = /\.m3u8(?:$|\?)/i.test(abs);
+    const pu = this.proxyUrlFor({ do: isPlaylist ? 'pl' : 'seg', m: mid, u: abs });
+    return pu || abs;
+  }
+
+  async proxy(params) {
+    const p = params || {};
+    const job = str(p.do);
+    const target = str(p.u);
+    const mid = str(p.m);
+    if (!target) return [404, 'text/plain', 'missing url'];
+    const ctx = CTX[mid];
+    if (!ctx) return [404, 'text/plain', 'unknown movie'];
+    const tok = await this.mintToken(ctx);
+    if (!tok) return [502, 'text/plain', 'token request failed'];
+
+    const withTok = target + (target.indexOf('?') >= 0 ? '&' : '?') + this.tokenQuery(tok);
+    const ua = this.getUA();
+    const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
+
+    if (job === 'seg') {
+      try {
+        const handle = await this.net.openStream(withTok, {
+          headers: headers, timeout: 20000, callTimeout: 0
+        });
+        return [200, 'video/mp2t', handle, {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store'
+        }];
+      } catch (e) {
+        return [502, 'text/plain', 'segment failed'];
+      }
+    }
+
+    // playlist：取回后把每一行改写成代理地址
+    try {
+      const r = await this.net.req(withTok, { headers: headers, timeout: 12000, callTimeout: 16000 });
+      const code = Number(r && r.code) || 0;
+      const text = str(r && r.content);
+      if (code < 200 || code >= 300 || !/^\s*#EXTM3U/i.test(text)) {
+        return [code || 502, 'text/plain', 'playlist failed'];
+      }
+      const base = target.replace(/[^/]*$/, '');
+      const out = [];
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const t = line.trim();
+        if (!t) { out.push(line); continue; }
+        if (t.charAt(0) === '#') {
+          // EXT-X-MAP / EXT-X-KEY 里的 URI 也要改写
+          out.push(line.replace(/URI="([^"]+)"/gi, (m0, u1) => 'URI="' + this.wrapLine(u1, base, mid) + '"'));
+          continue;
+        }
+        out.push(this.wrapLine(t, base, mid));
+      }
+      return [200, 'application/vnd.apple.mpegurl', out.join('\n'), {
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-store'
+      }];
+    } catch (e) {
+      return [502, 'text/plain', 'playlist error'];
+    }
+  }
+
   async playerContent(flag, id) {
     const ua = this.getUA();
     const pageUrl = isVideo(id) ? str(id) : abs(str(id), ROOT + '/');
@@ -426,15 +732,11 @@ export default class JavRate extends Spider {
 
     const header = { 'User-Agent': ua, 'Referer': ROOT + '/' };
 
-    // 1) 详情页 → 找播放器 iframe
     let html = '';
     try {
       html = await this.get(pageUrl);
     } catch (e) {
-      return {
-        parse: 1, url: pageUrl, header: header,
-        msg: '读取影片页失败（' + str(e && (e.message || e)).slice(0, 60) + '），已改用应用内网页打开'
-      };
+      return { parse: 1, url: pageUrl, header: header, msg: '读取影片页失败：' + str(e && (e.message || e)).slice(0, 60) };
     }
 
     let playerUrl = '';
@@ -444,77 +746,36 @@ export default class JavRate extends Spider {
       const embed = /"embedUrl"\s*:\s*"([^"]+)"/i.exec(html);
       if (embed) playerUrl = abs(embed[1].replace(/\\\//g, '/'), pageUrl);
     }
-    const fallbackUrl = playerUrl || pageUrl;
+    if (!playerUrl) return { parse: 1, url: pageUrl, header: header, msg: '页面里没有播放器入口' };
 
-    if (!playerUrl) {
-      return { parse: 1, url: pageUrl, header: header, msg: '页面里没有找到播放器入口，已改用应用内网页打开' };
-    }
-
-    // 2) 取播放器页 → 签名 m3u8
     let phtml = '';
     try {
       phtml = await this.get(playerUrl);
     } catch (e) { }
-    if (!phtml) {
-      return { parse: 1, url: playerUrl, header: header, msg: '播放器页打不开，已直接在应用内网页里打开播放器' };
+    if (!phtml) return { parse: 1, url: playerUrl, header: header, msg: '播放器页打不开' };
+
+    const cfg = this.parseConfig(phtml, playerUrl);
+    if (!cfg) {
+      return { parse: 1, url: pageUrl, header: header, msg: '播放器配置解析失败（站点结构可能变了）' };
+    }
+    CTX[cfg.movieId] = cfg;
+
+    // 先真造一次 token，确认签名/接口这条链是通的
+    const tok = await this.mintToken(cfg);
+    if (!tok) {
+      return { parse: 1, url: pageUrl, header: header, msg: '取 token 失败（签名接口被拒）' };
     }
 
-    const media = this.signedMedia(phtml, playerUrl);
-    if (!media) {
-      return { parse: 1, url: playerUrl, header: header, msg: '播放器页里没解析到 m3u8，已改用应用内网页播放' };
+    const pu = this.proxyUrlFor({ do: 'pl', m: cfg.movieId, u: cfg.master });
+    if (!pu) {
+      return { parse: 1, url: pageUrl, header: header, msg: '当前环境不支持本地代理（proxyUrl 不可用）' };
     }
 
-    /*
-      关键限制（实测）：
-        - master / 变体 / 分片**每一步都要求带 ?token=...**，不带一律 403
-        - 但 m3u8 里变体和分片写的是相对路径（720p/video.m3u8、video0.ts），
-          播放器做相对解析时会把 query 丢掉 → 分片 403
-        - 站点自己的播放器是在 JS 里给每一行补 token 才播得起来，FongMi 的 ExoPlayer 不做这件事
-      所以：只有当变体行**本身就是绝对地址且自带 token** 时才能直接交给播放器，
-            否则一律退回 WebView（浏览器上下文里播放器会自己补 token）。
-    */
-    const m = await this.probe(media, ROOT + '/', false);
-    if (m.code >= 200 && m.code < 400 && /^\s*#EXTM3U/i.test(m.body)) {
-      const lines = m.body.split(/\r?\n/);
-      let absWithToken = '';
-      let variantCount = 0;
-      for (let i = 0; i < lines.length; i++) {
-        if (!/^#EXT-X-STREAM-INF/i.test(lines[i])) continue;
-        variantCount++;
-        for (let j = i + 1; j < lines.length; j++) {
-          const s = lines[j].trim();
-          if (!s) continue;
-          if (s.charAt(0) === '#') break;
-          if (/^https?:\/\//i.test(s) && /[?&]token=/i.test(s)) absWithToken = s;
-          break;
-        }
-      }
-      // 没有变体行（本身是 media playlist）也算“每行都带 token 才可播”，同样要求绝对地址
-      if (!variantCount) {
-        let segAbs = '';
-        for (let i = 0; i < lines.length && !segAbs; i++) {
-          if (!/^#EXTINF/i.test(lines[i])) continue;
-          for (let j = i + 1; j < lines.length; j++) {
-            const s = lines[j].trim();
-            if (!s) continue;
-            if (s.charAt(0) === '#') break;
-            if (/^https?:\/\//i.test(s) && /[?&]token=/i.test(s)) segAbs = s;
-            break;
-          }
-        }
-        if (segAbs) return { parse: 0, url: media, header: header };
-      } else if (absWithToken) {
-        return { parse: 0, url: media, header: header };
-      }
-    }
-
-    // 3) 默认：交给应用内网页（用详情页最稳——页面里本身就嵌着播放器，
-    //    FongMi 的 WebView 打开后点一下播放即可；播放器页也可，但没有外壳时兼容性更差）
     return {
-      parse: 1,
-      url: pageUrl,
-      header: header,
-      msg: '该站播放地址的 token 由站点 JS 逐条补到分片上，FongMi 播放器无法自动补，已改用应用内网页播放'
+      parse: 0,
+      url: pu,
+      header: { 'User-Agent': ua },
+      msg: '已通过本地代理逐请求补 token'
     };
   }
 }
