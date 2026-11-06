@@ -1,4 +1,4 @@
-// FongMi / CatVod QuickJS — Jav.Guru 适配 V10
+﻿// FongMi / CatVod QuickJS — Jav.Guru 适配 V10
 // 适配: FongMi 影视 5.8.7 (Android) + CatVod/QuickJS
 // 设计依据: 2026-11-06 对 jav.guru 的实测抓包（见 README 的根因章节）
 //
@@ -606,6 +606,38 @@ export default class JavGuru extends Spider {
     }
   }
 
+  /* -------- 线路托管站识别（只用于展示，不做可达性判断）--------
+     注意：托管站域名 ≠ 分片域名。例如 javclan 的 m3u8 在 javclan.com，
+     但分片实际落在 p19-ad-site-sign-sg.tiktokcdn.com。所以这里只列出托管站，
+     真正能不能播在 playerContent 里用深度校验判断。 */
+  async probeLines(lines) {
+    if (!lines || !lines.length) return;
+    const ua = this.getUA();
+    const self = this;
+    await Promise.all(lines.map(async (line) => {
+      if (!line.token || !line.rtype) return;
+      const gate = ROOT + '/searcho/?' + line.rtype + 'r=' + revStr(line.token);
+      try {
+        const r = await self.net.req(gate, {
+          headers: { 'User-Agent': ua, 'Referer': ROOT + '/' },
+          timeout: 5000, callTimeout: 7000
+        });
+        let loc = '';
+        const h = r && r.headers;
+        if (h) {
+          if (typeof h.get === 'function') loc = str(h.get('location') || h.get('Location') || '');
+          if (!loc) loc = str(h.location || h.Location || '');
+        }
+        if (!loc) {
+          const m = str(r && r.content).match(/(?:window\.location|location\.href)\s*=\s*['"](https?:\/\/[^'"]+)/i);
+          if (m) loc = m[1];
+        }
+        const hm = loc ? loc.match(/^https?:\/\/([^/?#]+)/i) : null;
+        if (hm) line.host = hm[1];
+      } catch (e) { /* 探测失败不影响主流程 */ }
+    }));
+  }
+
   async detailContent(ids) {
     const list = [];
     for (let i = 0; i < (ids || []).length; i++) {
@@ -629,6 +661,10 @@ export default class JavGuru extends Spider {
         continue;
       }
       const d = parseDetail(html, id);
+      // 只有第一个（用户真正点开的那个）做可达性探测，避免多选时拖慢
+      if (i === 0 && d.lines.length > 1) {
+        try { await this.probeLines(d.lines); } catch (e) { }
+      }
       const from = [];
       const play = [];
       for (let j = 0; j < d.lines.length; j++) {
@@ -636,9 +672,16 @@ export default class JavGuru extends Spider {
         from.push(line.name);
         play.push('播放$' + makePlayId(line, id));
       }
+      const hosts = [];
+      for (let j = 0; j < d.lines.length; j++) {
+        const l = d.lines[j];
+        if (l.host && hosts.indexOf(l.host) < 0) hosts.push(l.host);
+      }
       const content = (d.desc ? d.desc.slice(0, 700) + '\n' : '') +
         (d.lines.length ? '已识别 ' + d.lines.length + ' 条独立线路：' + d.lines.map((x) => x.name).join('、')
-          : '未识别到播放线路（页面结构可能已变化）');
+          : '未识别到播放线路（页面结构可能已变化）') +
+        (hosts.length ? '\n各线路的托管站：' + hosts.join('、') : '') +
+        '\n若某条线路黑屏，换下一条即可（不同线路的视频分片在不同的 CDN 上，能否连通取决于你的网络）。';
       list.push({
         vod_id: id,
         vod_name: d.name || 'Jav.Guru 影片',
@@ -809,48 +852,80 @@ export default class JavGuru extends Spider {
     return media;
   }
 
-  async playerContent(flag, id) {
-    const p = parsePlayId(id);
-    if (!p) return { parse: 0, url: '', msg: '播放参数无效，请重新进入详情页' };
-
-    // 播放 ID 自带 token：正常情况不再读影片页（少一次请求，也不受详情页改版影响）
-    let line = { name: str(flag), url: '', token: p.token, rtype: p.rtype };
-    if (!line.token || !line.rtype) {
-      let html = '';
+  /* -------- 深度校验：m3u8 能取到还不够，要确认“第一个分片”能下载 --------
+     这条线路的视频分片经常在另一个 CDN 上（如 javclan 的分片在 tiktokcdn），
+     只校验 m3u8 会误判为可用。 */
+  async verifyDeep(url, referer) {
+    const ua = this.getUA();
+    const self = this;
+    const get = async (u, range) => {
+      const headers = { 'User-Agent': ua, 'Referer': referer || ROOT + '/', 'Accept': '*/*' };
+      if (range) headers['Range'] = 'bytes=0-1023';
       try {
-        html = await this.get(p.post);
-      } catch (e) {
-        return { parse: 0, url: '', msg: '读取影片页失败：' + str(e && (e.message || e)) };
+        const r = await self.net.req(u, { headers: headers, timeout: 9000, callTimeout: 12000 });
+        return { code: Number(r && r.code) || 0, body: str(r && r.content) };
+      } catch (e) { return { code: 0, body: '' }; }
+    };
+
+    const m = await get(url, false);
+    if (m.code < 200 || m.code >= 400) return false;
+    if (!/^\s*#EXTM3U/i.test(m.body)) return false;
+
+    // master → 取第一档变体
+    let variantUrl = url, playlist = m.body;
+    const ls = playlist.split(/\r?\n/);
+    for (let i = 0; i < ls.length && variantUrl === url; i++) {
+      if (!/^#EXT-X-STREAM-INF/i.test(ls[i])) continue;
+      for (let j = i + 1; j < ls.length; j++) {
+        const s = ls[j].trim();
+        if (!s) continue;
+        if (s.charAt(0) === '#') break;
+        variantUrl = abs(s, url);
+        break;
       }
-      const lines = extractLines(html);
-      if (!lines.length) return { parse: 0, url: '', msg: '该影片未解析到播放线路，请重新进入详情' };
-      line = lines[0];
+    }
+    if (variantUrl !== url) {
+      const v = await get(variantUrl, false);
+      if (v.code < 200 || v.code >= 400) return false;
+      playlist = v.body;
     }
 
+    // 取第一个分片
+    let seg = '';
+    const pl = playlist.split(/\r?\n/);
+    for (let i = 0; i < pl.length && !seg; i++) {
+      if (!/^#EXTINF/i.test(pl[i])) continue;
+      for (let j = i + 1; j < pl.length; j++) {
+        const s = pl[j].trim();
+        if (!s) continue;
+        if (s.charAt(0) === '#') break;
+        seg = abs(s, variantUrl);
+        break;
+      }
+    }
+    if (!seg) return false;
+
+    const sg = await get(seg, true);
+    return sg.code === 200 || sg.code === 206;
+  }
+
+  /* -------- 单条线路 → 可播地址；失败返回 null -------- */
+  async buildFor(line, postUrl) {
     const ua = this.getUA();
     const embed = await this.resolveEmbed(line);
-    if (!embed.body) {
-      return {
-        parse: 1, url: embed.embedUrl || line.url,
-        header: { 'User-Agent': ua, 'Referer': ROOT + '/' },
-        msg: '托管页未取到内容（' + (embed.error || '无响应') + '），改用内嵌网页嗅探'
-      };
-    }
+    if (!embed.body) return null;
 
     // 1) DoodStream（playmogo / vide0.net）→ mp4
     const dood = await this.doodMedia(embed.body, embed.embedUrl);
-    if (dood) {
-      const ok = await this.verifyMedia(dood, embed.embedUrl);
-      if (ok) return { parse: 0, url: dood, header: { 'User-Agent': ua, 'Referer': embed.embedUrl } };
+    if (dood && await this.verifyMedia(dood, embed.embedUrl)) {
+      return { url: dood, header: { 'User-Agent': ua, 'Referer': embed.embedUrl } };
     }
 
     // 2) Packer / 内联配置 → m3u8
     const unpacked = unpackPacker(embed.body);
     const script = embed.body + '\n' + unpacked + '\n' + jsUnescape(embed.body);
     const base = hostHint(embed.body, embed.embedUrl);
-    let cands = mediaCandidates(script, base);
-
-    // 相对路径若基准推断错误，用 embedUrl 再算一次
+    const cands = mediaCandidates(script, base);
     const alt = mediaCandidates(script, embed.embedUrl);
     for (let i = 0; i < alt.length; i++) {
       let dup = false;
@@ -862,31 +937,69 @@ export default class JavGuru extends Spider {
       const c = cands[i];
       if (DECOY.test(c.url)) continue;
       if (!/\.(?:m3u8|txt)(?:\?|$)/i.test(c.url)) continue;
-      if (await this.verifyHls(c.url, embed.embedUrl)) {
-        return { parse: 0, url: c.url, header: { 'User-Agent': ua, 'Referer': embed.embedUrl } };
+      if (!await this.verifyHls(c.url, embed.embedUrl)) continue;
+      // m3u8 能取到，再确认分片能下 —— 这一步才能识别“被墙的 CDN”
+      if (await this.verifyDeep(c.url, embed.embedUrl)) {
+        return { url: c.url, header: { 'User-Agent': ua, 'Referer': embed.embedUrl } };
       }
     }
+    return null;
+  }
 
-    // 3) 校验全部失败，或者是混淆播放器（根本没有可提取的 m3u8）：
-    //    不再把可能已失效的地址丢给播放器（那样只会黑屏、没有任何提示），
-    //    改为交给 WebView 嗅探真实托管页，并把原因带上。
-    const tried = [];
-    let hasCandidate = false;
-    for (let i = 0; i < cands.length && i < 4; i++) {
-      const c = cands[i];
-      if (DECOY.test(c.url)) continue;
-      if (!/\.(?:m3u8|txt)(?:\?|$)/i.test(c.url)) continue;
-      hasCandidate = true;
-      const ok = await this.verifyHls(c.url, embed.embedUrl);
-      tried.push((ok ? 'OK ' : 'X ') + c.url.split('/')[2]);
+  async playerContent(flag, id) {
+    const p = parsePlayId(id);
+    if (!p) return { parse: 0, url: '', msg: '播放参数无效，请重新进入详情页' };
+    const ua = this.getUA();
+
+    // 当前线路
+    const cur = { name: str(flag), url: '', token: p.token, rtype: p.rtype };
+
+    let first = null;
+    if (cur.token && cur.rtype) {
+      try { first = await this.buildFor(cur, p.post); } catch (e) { }
+      if (first) return { parse: 0, url: first.url, header: first.header };
     }
+
+    // 当前线路不通 → 取全部线路，逐条再试（自动换线，避免用户手点）
+    let lines = [];
+    try {
+      lines = extractLines(await this.get(p.post));
+    } catch (e) {
+      if (!cur.token) return { parse: 0, url: '', msg: '读取影片页失败：' + str(e && (e.message || e)) };
+    }
+
+    const tried = [];
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (cur.token && l.token === cur.token) continue;
+      tried.push(l.name);
+      let r = null;
+      try { r = await this.buildFor(l, p.post); } catch (e) { }
+      if (r) {
+        return {
+          parse: 0, url: r.url, header: r.header,
+          msg: (cur.token ? '原线路不可用，已自动切换到 ' : '已切换到 ') + l.name
+        };
+      }
+      if (tried.length >= 4) break; // 最多再试 4 条，避免太久
+    }
+
+    // 全都不通：交给 WebView 嗅探第一个托管页，并说明原因
+    let embedUrl = '';
+    try {
+      const e2 = await this.resolveEmbed(cur.token && cur.rtype ? cur : (lines[0] || cur));
+      embedUrl = e2.embedUrl || '';
+    } catch (e) { }
+
     return {
       parse: 1,
-      url: embed.embedUrl || line.url,
+      url: embedUrl || cur.url,
       header: { 'User-Agent': ua, 'Referer': ROOT + '/' },
-      msg: hasCandidate
-        ? '解析到地址但请求全部失败（' + tried.slice(0, 3).join(' / ') + '），已改用网页嗅探'
-        : '该线路为脚本混淆播放器，已改用网页嗅探：' + (embed.embedUrl || line.url)
+      msg: tried.length
+        ? '试过 ' + Math.min(tried.length, 4) + ' 条线路，媒体分片在你的网络上都连不上（' + tried.slice(0, 4).join('/') +
+          '）。这些线路的视频存在第三方 CDN 上，需要代理才能访问。'
+        : '没有可用的播放地址，已改用网页嗅探'
     };
   }
 }
+
