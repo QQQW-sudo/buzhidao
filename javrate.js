@@ -426,7 +426,7 @@ export default class JavRate extends Spider {
 
     const header = { 'User-Agent': ua, 'Referer': ROOT + '/' };
 
-    // 1) 详情页
+    // 1) 详情页 → 找播放器 iframe
     let html = '';
     try {
       html = await this.get(pageUrl);
@@ -437,7 +437,6 @@ export default class JavRate extends Spider {
       };
     }
 
-    // 2) 找播放器地址
     let playerUrl = '';
     const iframe = /<iframe\b[^>]*src\s*=\s*["']([^"']*player[^"']*)["']/i.exec(html);
     if (iframe) playerUrl = abs(iframe[1].replace(/&amp;/gi, '&'), pageUrl);
@@ -445,67 +444,76 @@ export default class JavRate extends Spider {
       const embed = /"embedUrl"\s*:\s*"([^"]+)"/i.exec(html);
       if (embed) playerUrl = abs(embed[1].replace(/\\\//g, '/'), pageUrl);
     }
+    const fallbackUrl = playerUrl || pageUrl;
 
     if (!playerUrl) {
-      // 没有播放器 → 看有没有裸 m3u8（某些片子可能直接给）
-      const direct = this.signedMedia(html, pageUrl);
-      if (direct) {
-        const v = await this.probe(direct, pageUrl, false);
-        if (v.code >= 200 && v.code < 400 && /^\s*#EXTM3U/i.test(v.body)) {
-          return { parse: 0, url: direct, header: header };
-        }
-      }
       return { parse: 1, url: pageUrl, header: header, msg: '页面里没有找到播放器入口，已改用应用内网页打开' };
     }
 
-    // 3) 取播放器页 → 签名 m3u8
+    // 2) 取播放器页 → 签名 m3u8
     let phtml = '';
     try {
       phtml = await this.get(playerUrl);
     } catch (e) { }
+    if (!phtml) {
+      return { parse: 1, url: playerUrl, header: header, msg: '播放器页打不开，已直接在应用内网页里打开播放器' };
+    }
 
-    if (phtml) {
-      const media = this.signedMedia(phtml, playerUrl);
-      if (media) {
-        const show = media.replace(/token=[^&]+/i, 'token=***');
-        const m = await this.probe(media, ROOT + '/', false);
-        if (m.code >= 200 && m.code < 400 && /^\s*#EXTM3U/i.test(m.body)) {
-          // 再验一个分片，确认不是“列表能取、分片 403”
-          const lines = m.body.split(/\r?\n/);
-          let seg = '';
-          for (let i2 = 0; i2 < lines.length && !seg; i2++) {
-            if (!/^#EXTINF/i.test(lines[i2])) continue;
-            for (let j = i2 + 1; j < lines.length; j++) {
-              const s = lines[j].trim();
-              if (!s) continue;
-              if (s.charAt(0) === '#') break;
-              seg = s.indexOf('http') === 0 ? s : media.replace(/[^/]*(\?|$)/, '') + s;
-              break;
-            }
-          }
-          if (seg) {
-            const sg = await this.probe(seg, ROOT + '/', true);
-            if (sg.code === 200 || sg.code === 206) {
-              return { parse: 0, url: media, header: header };
-            }
-            return {
-              parse: 1, url: pageUrl, header: header,
-              msg: '已解析到播放地址（' + show.slice(0, 60) + '…），但分片请求失败（HTTP ' + sg.code +
-                '），可能是当前网络到不了该 CDN，已改用应用内网页打开'
-            };
-          }
-          return { parse: 0, url: media, header: header };
+    const media = this.signedMedia(phtml, playerUrl);
+    if (!media) {
+      return { parse: 1, url: playerUrl, header: header, msg: '播放器页里没解析到 m3u8，已改用应用内网页播放' };
+    }
+
+    /*
+      关键限制（实测）：
+        - master / 变体 / 分片**每一步都要求带 ?token=...**，不带一律 403
+        - 但 m3u8 里变体和分片写的是相对路径（720p/video.m3u8、video0.ts），
+          播放器做相对解析时会把 query 丢掉 → 分片 403
+        - 站点自己的播放器是在 JS 里给每一行补 token 才播得起来，FongMi 的 ExoPlayer 不做这件事
+      所以：只有当变体行**本身就是绝对地址且自带 token** 时才能直接交给播放器，
+            否则一律退回 WebView（浏览器上下文里播放器会自己补 token）。
+    */
+    const m = await this.probe(media, ROOT + '/', false);
+    if (m.code >= 200 && m.code < 400 && /^\s*#EXTM3U/i.test(m.body)) {
+      const lines = m.body.split(/\r?\n/);
+      let absWithToken = '';
+      let variantCount = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (!/^#EXT-X-STREAM-INF/i.test(lines[i])) continue;
+        variantCount++;
+        for (let j = i + 1; j < lines.length; j++) {
+          const s = lines[j].trim();
+          if (!s) continue;
+          if (s.charAt(0) === '#') break;
+          if (/^https?:\/\//i.test(s) && /[?&]token=/i.test(s)) absWithToken = s;
+          break;
         }
-        return {
-          parse: 1, url: pageUrl, header: header,
-          msg: '播放地址请求失败（HTTP ' + m.code + '），已改用应用内网页打开'
-        };
+      }
+      // 没有变体行（本身是 media playlist）也算“每行都带 token 才可播”，同样要求绝对地址
+      if (!variantCount) {
+        let segAbs = '';
+        for (let i = 0; i < lines.length && !segAbs; i++) {
+          if (!/^#EXTINF/i.test(lines[i])) continue;
+          for (let j = i + 1; j < lines.length; j++) {
+            const s = lines[j].trim();
+            if (!s) continue;
+            if (s.charAt(0) === '#') break;
+            if (/^https?:\/\//i.test(s) && /[?&]token=/i.test(s)) segAbs = s;
+            break;
+          }
+        }
+        if (segAbs) return { parse: 0, url: media, header: header };
+      } else if (absWithToken) {
+        return { parse: 0, url: media, header: header };
       }
     }
 
+    // 3) 默认：交给应用内播放器页（浏览器会自己补 token）
     return {
-      parse: 1, url: pageUrl, header: header,
-      msg: '播放器页未取到内容或未解析到 m3u8，已改用应用内网页打开'
+      parse: 1,
+      url: playerUrl,
+      header: header,
+      msg: '该站播放地址的 token 只对单次请求有效、且分片是相对路径，播放器无法自动补 token；已改用应用内网页播放（画质由站点播放器提供）'
     };
   }
 }
