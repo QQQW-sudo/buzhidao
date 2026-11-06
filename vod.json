@@ -1,10 +1,10 @@
 {
   "sites": [
     {
-      "key": "missav_v4",
-      "name": "MissAV V4",
+      "key": "missav_v6",
+      "name": "MissAV",
       "type": 3,
-      "api": "./missav_v5.js",
+      "api": "./missav.js",
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
@@ -32,10 +32,12 @@
     {
       "name": "MissAV 媒体嗅探",
       "hosts": [
-        "missav.ai"
+        "missav.ai",
+        "surrit.com",
+        "fourhoi.com"
       ],
       "regex": [
-        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?"
+        ".*\\.(?:m3u8|mp4|mpd|jpeg)(?:\\?.*)?"
       ],
       "exclude": [
         ".*(?:ads|preview|trailer|sample).*"
@@ -85,6 +87,28 @@
     }
   ],
   "headers": [
+    {
+      "host": "missav.ai",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Referer": "https://missav.ai/"
+      }
+    },
+    {
+      "host": "surrit.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://missav.ai/"
+      }
+    },
+    {
+      "host": "fourhoi.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://missav.ai/"
+      }
+    },
     {
       "host": "jav.guru",
       "header": {
