@@ -1,4 +1,4 @@
-// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
+﻿// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测（站点有 Cloudflare 托管挑战，页面路径对命令行一律 403，
@@ -171,7 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
-const SCRIPT_VER = 'javrate v5 (2026-11-07 02:2x)';
+const SCRIPT_VER = 'javrate v6 (2026-11-07 02:2x) 分片真转发';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -863,7 +863,7 @@ export default class JavRate extends Spider {
     const act = str(p.act);
     const target = str(p.u);
     const mid = str(p.m);
-    hit(act + ' ← ' + str(target).slice(-30));
+    hit(act + ' ← ' + str(target).slice(-46));
     if (!target) return [404, 'text/plain', 'missing url'];
     const ctx = CTX[mid];
     if (!ctx) return [404, 'text/plain', 'unknown movie'];
@@ -875,32 +875,34 @@ export default class JavRate extends Spider {
     const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
 
     if (act === 'seg') {
-      // 分片不再由 JS 搬字节（QuickJS 逐块转发既慢又可能没有 openStream），
-      // 直接 302 到带新 token 的 CDN 地址，让播放器自己去拉：
-      //   · 字节不经过插件，速度等于直连
-      //   · token 在重定向那一刻才生成，28 秒窗口足够
-      // 若运行环境支持 openStream，则保留直连流模式作为备选（配置 LOCAL.stream=true）
-      if (!LOCAL.stream) {
-        hit('   → 302 CDN');
-        return [302, 'text/plain', '', {
-          'Location': withTok,
-          'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-store'
-        }];
-      }
+      // 实测：返回 302 后播放器不再继续（只请求了 1 个分片就放弃），
+      // 所以改成真转发字节。QuickJS 用 buffer:3 取 ArrayBuffer 原样返回。
+      const rangeH = p.range ? { 'Range': str(p.range) } : {};
+      const segHeaders = {
+        'User-Agent': ua,
+        'Referer': ROOT + '/',
+        'Accept': '*/*'
+      };
+      const extraKeys = Object.keys(rangeH);
+      for (let i = 0; i < extraKeys.length; i++) segHeaders[extraKeys[i]] = rangeH[extraKeys[i]];
+
       try {
-        const handle = await this.net.openStream(withTok, {
-          headers: headers, timeout: 20000, callTimeout: 0
+        const r = await this.net.req(withTok, {
+          headers: segHeaders, buffer: 3, timeout: 20000, callTimeout: 25000
         });
-        return [200, 'video/mp2t', handle, {
-          'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
-        }];
+        const code = Number(r && r.code) || 0;
+        const buf = r && r.content;
+        const len = buf && (buf.byteLength || buf.length) || 0;
+        hit('   → seg HTTP ' + code + ' / ' + len + 'B');
+        if (code >= 200 && code < 300 && len) {
+          return [code, 'video/mp2t', buf, {
+            'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
+          }];
+        }
+        return [code || 502, 'text/plain', ''];
       } catch (e) {
-        // openStream 不可用就退回 302
-        return [302, 'text/plain', '', {
-          'Location': withTok,
-          'Access-Control-Allow-Origin': '*'
-        }];
+        hit('   → seg 异常 ' + str(e && (e.message || e)).slice(0, 30));
+        return [502, 'text/plain', ''];
       }
     }
 
@@ -985,6 +987,7 @@ export default class JavRate extends Spider {
     };
   }
 }
+
 
 
 
