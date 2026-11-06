@@ -1,0 +1,74 @@
+{
+  "sites": [
+    {
+      "key": "missav_verify_diagnostic_v4",
+      "name": "MissAV · 验证误判排查版 v4",
+      "type": 3,
+      "api": "./missav_v4.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "javguru_search_v9_2",
+      "name": "Jav.Guru · 搜索增强 V9.2",
+      "type": 3,
+      "api": "./javguru_v9_2.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    }
+  ],
+  "rules": [
+    {
+      "name": "MissAV 媒体嗅探（后备）",
+      "hosts": [
+        "missav.ai"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer).*"
+      ]
+    },
+    {
+      "name": "Jav.Guru 动态播放器嗅探 V9 后备",
+      "hosts": [
+        "jav.guru",
+        "javclan.com",
+        "javlesbians.com",
+        "streamhg.com",
+        "streamhihi.com",
+        "lulustream.com",
+        "streamwish.com",
+        "streamsb.com",
+        "streamvo.com",
+        "streamjk.com",
+        "streamdd.com",
+        "vidhide.com"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?",
+        ".*/stream/.*/(?:index|master)[^/]*\\.m3u8(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer).*"
+      ]
+    }
+  ],
+  "headers": [
+    {
+      "host": "cdn.javmiku.com",
+      "header": {
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "javclan.com",
+      "header": {
+        "Referer": "https://jav.guru/"
+      }
+    }
+  ]
+}
