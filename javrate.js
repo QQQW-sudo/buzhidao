@@ -999,8 +999,7 @@ export default class JavRate extends Spider {
       parse: 0,
       url: pu,
       header: { 'User-Agent': ua },
-      format: 'application/x-mpegURL',
-      msg: '已通过本地代理逐请求补 token'
+      format: 'application/x-mpegURL'
     };
   }
 }
