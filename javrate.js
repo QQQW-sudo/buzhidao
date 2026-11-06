@@ -677,7 +677,11 @@ export default class JavRate extends Spider {
     const apiSecret = get1(/apiSecret:\s*'([^']+)'/);
     const issuedAt = get1(/apiSecretIssuedAt:\s*(\d+)/);
     const serverTs = get1(/serverTimestamp\s*=\s*(\d+)/);
-    const signed = get1(/initialSignedUrl:\s*'([^']+)'/) || get1(/signedUrl:\s*'([^']+)'/);
+    // kkxl/javrate.json 使用的 play_regex 是 base64("url: '([^']+)")；
+    // 新旧播放器都兼容：优先配置字段，最后退到播放器页里的 url: '...'
+    const signed = get1(/initialSignedUrl:\s*'([^']+)'/) ||
+      get1(/signedUrl:\s*'([^']+)'/) ||
+      get1(/\burl:\s*'((?:https?:\/\/)[^']+\.m3u8[^']*)'/i);
     if (!sessionId || !movieId || !guidId || !apiSecret || !issuedAt || !signed) return null;
     // master 地址去掉 token 参数，token 由代理每次现加
     let master = signed.replace(/&amp;/g, '&');
