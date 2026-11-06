@@ -420,6 +420,12 @@ export default class JavRate extends Spider {
     try {
       const html = await this.get(url);
       const list = parseCards(html, url);
+      list.unshift({
+        vod_id: 'diag:selftest',
+        vod_name: '【自检】点开看播放链路各步状态',
+        vod_pic: '',
+        vod_remarks: '不用播放，只看简介'
+      });
       if (list.length) return { list: list, page: page, pagecount: page + 1, limit: list.length, total: 0 };
       if (page > 1) return { list: [], page: page, pagecount: page, limit: 0, total: 0 };
       const title = clean(first(html, [/<title[^>]*>([\s\S]*?)<\/title>/i]));
@@ -484,10 +490,84 @@ export default class JavRate extends Spider {
     };
   }
 
+  // 自检：把播放链路上每一步的原始状态码跑一遍，结果显示在简介里
+  async selfTest() {
+    const L = [];
+    L.push('① proxyUrl 接口：' + (typeof this.proxyUrl));
+    let port = 0;
+    try { port = await this.detectPort(); } catch (e) { }
+    L.push('② 本地服务端口：' + (port || '未检测到（局域网服务可能没开）'));
+    if (!port) {
+      L.push('');
+      L.push('→ 没有本地服务，代理用不了，只能退回网页播放');
+      return L.join('\n');
+    }
+    L.push('③ siteKey：' + (LOCAL.siteKey || '未确定'));
+    let firstUrl = '';
+    try {
+      const html = await this.get(ROOT + '/movie/new');
+      const cards = parseCards(html, ROOT + '/movie/new');
+      firstUrl = cards.length ? cards[0].vod_id : '';
+    } catch (e) {
+      L.push('④ 取列表失败：' + str(e && (e.message || e)).slice(0, 60));
+    }
+    L.push('④ 测试影片：' + (firstUrl ? firstUrl.slice(-12) : '取不到'));
+    if (!firstUrl) return L.join('\n');
+    const ua = this.getUA();
+    const pc = await this.playerContent('JavRate', firstUrl);
+    L.push('⑤ playerContent：parse=' + pc.parse + ' / ' + str(pc.msg).slice(0, 40));
+    if (pc.parse !== 0 || !pc.url) return L.join('\n');
+    L.push('⑥ 代理地址：' + str(pc.url).slice(0, 80));
+    let r1 = null;
+    try {
+      r1 = await this.net.req(pc.url, { headers: { 'User-Agent': ua }, timeout: 12000, callTimeout: 16000 });
+    } catch (e) {
+      L.push('⑦ playlist 请求异常：' + str(e && (e.message || e)).slice(0, 50));
+      return L.join('\n');
+    }
+    const c1 = str(r1 && r1.content);
+    L.push('⑦ playlist：HTTP ' + (Number(r1 && r1.code) || 0) + ' / ' + c1.length + 'B / ' + (/#EXTM3U/.test(c1) ? 'm3u8正常' : '不是m3u8'));
+    const v = c1.split(/\r?\n/).filter((x) => x && x.charAt(0) !== '#');
+    L.push('   变体数：' + v.length);
+    if (!v.length) return L.join('\n');
+    let r2 = null;
+    try {
+      r2 = await this.net.req(v[0], { headers: { 'User-Agent': ua }, timeout: 12000, callTimeout: 16000 });
+    } catch (e) { }
+    const c2 = str(r2 && r2.content);
+    const segs = c2.split(/\r?\n/).filter((x) => x && x.charAt(0) !== '#');
+    L.push('⑧ 变体：HTTP ' + (Number(r2 && r2.code) || 0) + ' / 分片数 ' + segs.length);
+    if (!segs.length) return L.join('\n');
+    let r3 = null;
+    try {
+      r3 = await this.net.req(segs[0], { headers: { 'User-Agent': ua, 'Range': 'bytes=0-2047' }, timeout: 12000, callTimeout: 16000 });
+    } catch (e) { }
+    const c3 = str(r3 && r3.content);
+    L.push('⑨ 分片：HTTP ' + (Number(r3 && r3.code) || 0) + ' / ' + c3.length + 'B');
+    L.push('   Location 旁路：' + (Number(r3 && r3.code) === 302 ? '是302（正常）' : '不是302'));
+    L.push('');
+    L.push('①~⑨ 全绿仍黑屏 → 播放器侧问题（http 明文 或 127.0.0.1 被拦）');
+    return L.join('\n');
+  }
+
   async detailContent(ids) {
     const list = [];
     for (let i = 0; i < (ids || []).length; i++) {
       const id = str(ids[i]);
+      if (id === 'diag:selftest') {
+        let txt = '';
+        try {
+          txt = await this.selfTest();
+        } catch (e) {
+          txt = '自检异常：' + str(e && (e.message || e));
+        }
+        list.push({
+          vod_id: id, vod_name: 'JavRate 自检结果',
+          vod_content: txt,
+          vod_play_from: '', vod_play_url: ''
+        });
+        continue;
+      }
       if (id.indexOf('diag:') === 0) {
         list.push({ vod_id: id, vod_name: '诊断结果（非影片）', vod_content: id.slice(5), vod_play_from: '', vod_play_url: '' });
         continue;
@@ -868,6 +948,7 @@ export default class JavRate extends Spider {
     };
   }
 }
+
 
 
 
