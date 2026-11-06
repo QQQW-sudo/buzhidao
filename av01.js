@@ -61,13 +61,17 @@ function pickTitle(v) {
   return clean(v.title);
 }
 
-function coverOf(v) {
+function coverOf(v, token) {
   if (!v || !v.id) return '';
-  // 站点自己就是按这个规则拼的：{imgHost}/media/videos/tmb/{id}/1.jpg
-  return 'https://static.av01.tv/media/videos/tmb/' + v.id + '/1.jpg';
+  // 站点真实规则：{imgHost}/media/videos/tmb/{id}/1.jpg/format=webp/wlv=480?access_token=<JWT>
+  // 少任何一段都 404，没有 token 直接 403
+  const base = 'https://static.av01.tv/media/videos/tmb/' + v.id + '/1.jpg/format=webp/wlv=480';
+  return token ? base + '?access_token=' + token : base;
 }
 
-// QuickJS 环境不一定有 setTimeout，套一层保护
+/* 站点下发的地理/鉴权信息（含 IP 绑定的 JWT），缓存 5 分钟 */
+let GEO = { at: 0, data: null };
+
 function sleep(ms) {
   return new Promise(function (res) {
     try { setTimeout(res, ms); } catch (e) { res(); }
@@ -95,6 +99,29 @@ export default class AV01 extends Spider {
       if (ua) return ua;
     } catch (e) { }
     return DEFAULT_UA;
+  }
+
+  /* -------- 站点下发的地理/鉴权信息（IP 绑定的 JWT，5 分钟有效） -------- */
+  async getGeo(force) {
+    const now = Date.now();
+    if (!force && GEO.data && (now - GEO.at) < 240000) return GEO.data;
+    const ua = this.getUA();
+    try {
+      const r = await this.net.req('https://files.iw01.xyz/edge/geo.js?json', {
+        headers: { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': 'application/json' },
+        timeout: 10000, callTimeout: 14000
+      });
+      const code = Number(r && r.code) || 0;
+      const body = str(r && r.content);
+      if (code >= 200 && code < 300 && body) {
+        const o = JSON.parse(body);
+        if (o && o.access_token) {
+          GEO = { at: now, data: o };
+          return o;
+        }
+      }
+    } catch (e) { }
+    return GEO.data;
   }
 
   /* -------- API 请求：带重试（该站会掐掉过快的连接） -------- */
@@ -135,11 +162,11 @@ export default class AV01 extends Spider {
     return { ok: false, error: last };
   }
 
-  toItem(v) {
+  toItem(v, token) {
     return {
       vod_id: videoUrl(v.id),
       vod_name: (pickTitle(v) || v.dvd_id || String(v.id)).slice(0, 190),
-      vod_pic: coverOf(v),
+      vod_pic: coverOf(v, token),
       vod_remarks: str(v.dvd_id).slice(0, 40)
     };
   }
@@ -158,8 +185,10 @@ export default class AV01 extends Spider {
       };
     }
     const arr = (r.data && r.data.videos) || [];
+    const geo = await this.getGeo();
+    const token = geo ? geo.access_token : '';
     const list = [];
-    for (let i = 0; i < arr.length; i++) if (arr[i] && arr[i].id) list.push(this.toItem(arr[i]));
+    for (let i = 0; i < arr.length; i++) if (arr[i] && arr[i].id) list.push(this.toItem(arr[i], token));
     return { list: list, page: page, pagecount: page + 1, limit: list.length, total: 0 };
   }
 
@@ -181,8 +210,10 @@ export default class AV01 extends Spider {
       };
     }
     const arr = (r.data && r.data.videos) || [];
+    const geo = await this.getGeo();
+    const token = geo ? geo.access_token : '';
     const list = [];
-    for (let i = 0; i < arr.length; i++) if (arr[i] && arr[i].id) list.push(this.toItem(arr[i]));
+    for (let i = 0; i < arr.length; i++) if (arr[i] && arr[i].id) list.push(this.toItem(arr[i], token));
     return { list: list, page: page, pagecount: list.length ? page + 1 : page, limit: list.length, total: 0 };
   }
 
@@ -222,7 +253,7 @@ export default class AV01 extends Spider {
       list.push({
         vod_id: id,
         vod_name: pickTitle(v) || str(v.dvd_id) || vid,
-        vod_pic: coverOf(v),
+        vod_pic: coverOf(v, (await this.getGeo() || {}).access_token),
         vod_content: content,
         vod_play_from: 'AV01',
         vod_play_url: '播放$' + id
@@ -244,6 +275,37 @@ export default class AV01 extends Spider {
     }
   }
 
+  /* ---- data:application/x-mpegurl;base64,.... → 文本 ---- */
+  decodeDataUri(s) {
+    const m = /^data:[^,]*base64,(.*)$/i.exec(str(s));
+    const b64 = m ? m[1] : '';
+    if (!b64) return '';
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let acc = 0, bits = 0, out = '';
+    for (let i = 0; i < b64.length; i++) {
+      const c = b64.charAt(i);
+      if (c === '=') break;
+      const v = alphabet.indexOf(c);
+      if (v < 0) continue;
+      acc = (acc << 6) | v; bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out += String.fromCharCode((acc >> bits) & 255);
+        acc &= (1 << bits) - 1;
+      }
+    }
+    return out;
+  }
+
+  /* -------- 播放 --------
+     实测链路（缺一步都不行）：
+       1) GET files.iw01.xyz/edge/geo.js?json        → ip / expires / token_v2（IP 绑定，5 分钟）
+       2) GET /api/v1/videos/{id}/playlist?expires&ip&token_v2
+          → {"src":"data:application/x-mpegurl;base64,..."}  里面是 3 档变体，每个都带 CDN 的 access_token
+       3) 变体不能直连 customers.iw01.xyz（会 403 Forbidden Resource Pattern），
+          必须走站点代理：/api/v1/videos/{id}/manifest/<文件名>?access_token=<CDN token>
+       4) 代理返回的 playlist 里，分片地址自带 access_token → 分片实测 206 video/mp4
+  */
   async playerContent(flag, id) {
     const vid = idOf(isVideo(id) ? id : videoUrl(str(id)));
     if (!vid) return { parse: 0, url: '', msg: '播放参数无效' };
@@ -251,18 +313,25 @@ export default class AV01 extends Spider {
     const pageUrl = videoUrl(vid);
     const header = { 'User-Agent': ua, 'Referer': pageUrl, 'Origin': ROOT };
 
-    const master = ROOT + '/api/v1/videos/' + vid + '/manifest/master.m3u8';
-    const m = await this.probe(master, pageUrl, false);
-    if (m.code < 200 || m.code >= 400 || !/^\s*#EXTM3U/i.test(m.body)) {
-      return {
-        parse: 1, url: pageUrl, header: header,
-        msg: '主列表请求失败（HTTP ' + m.code + '），已改用网页嗅探'
-      };
+    const geo = await this.getGeo(true);
+    if (!geo) {
+      return { parse: 1, url: pageUrl, header: header, msg: '取不到站点鉴权信息（geo 接口失败），已改用网页嗅探' };
     }
 
-    // master → 3 档变体
-    const values = [];
-    const lines = m.body.split(/\r?\n/);
+    const plPath = '/api/v1/videos/' + vid + '/playlist?expires=' + encodeURIComponent(geo.expires) +
+      '&ip=' + encodeURIComponent(geo.ip) + '&token_v2=' + encodeURIComponent(geo.token_v2);
+    const pl = await this.api(plPath, { referer: pageUrl });
+    if (!pl.ok || !pl.data || !pl.data.src) {
+      return { parse: 1, url: pageUrl, header: header, msg: '播放列表接口失败（' + (pl.error || '无 src') + '），已改用网页嗅探' };
+    }
+
+    const txt = this.decodeDataUri(pl.data.src);
+    if (!txt) {
+      return { parse: 1, url: pageUrl, header: header, msg: '播放列表解码失败，已改用网页嗅探' };
+    }
+
+    const lines = txt.split(/\r?\n/);
+    const vals = [];
     for (let i = 0; i < lines.length; i++) {
       if (!/^#EXT-X-STREAM-INF/i.test(lines[i])) continue;
       let next = '';
@@ -275,44 +344,45 @@ export default class AV01 extends Spider {
       if (!next) continue;
       const res = /RESOLUTION\s*=\s*(\d+)x(\d+)/i.exec(lines[i]);
       const h = res ? Number(res[2]) : 0;
-      values.push({ n: h ? h + 'P' : '线路', v: next.indexOf('http') === 0 ? next : master.replace(/[^/]*$/, '') + next, h: h });
+      const tok = /[?&]access_token=([^&]+)/.exec(next);
+      const file = (next.split('?')[0].split('/').pop() || '');
+      if (!tok || !file) continue;
+      // CDN 直连会被拒，必须走站点 manifest 代理
+      const proxied = ROOT + '/api/v1/videos/' + vid + '/manifest/' + file + '?access_token=' + tok[1];
+      vals.push({ n: h ? h + 'P' : '线路', v: proxied, h: h });
     }
-    values.sort((a, b) => b.h - a.h);
-    if (!values.length) {
-      // 已经是 media playlist
-      return { parse: 0, url: master, header: header };
+    vals.sort((a, b) => b.h - a.h);
+
+    if (!vals.length) {
+      return { parse: 1, url: pageUrl, header: header, msg: '播放列表里没有可用画质，已改用网页嗅探' };
     }
 
-    // 深度校验：第一个分片能不能下（机房 IP 会被 RBAC 拒，手机大概率可以）
-    for (let i = 0; i < values.length; i++) {
-      const v = await this.probe(values[i].v, pageUrl, false);
-      if (v.code < 200 || v.code >= 400) continue;
+    // 校验：代理变体 200 + 首个分片 206
+    for (let i = 0; i < vals.length; i++) {
+      const p = await this.probe(vals[i].v, pageUrl, false);
+      if (p.code < 200 || p.code >= 400) continue;
+      const pls = p.body.split(/\r?\n/);
       let seg = '';
-      const pl = v.body.split(/\r?\n/);
-      for (let k = 0; k < pl.length && !seg; k++) {
-        if (!/^#EXTINF/i.test(pl[k])) continue;
-        for (let j = k + 1; j < pl.length; j++) {
-          const s = pl[j].trim();
+      for (let k = 0; k < pls.length && !seg; k++) {
+        if (!/^#EXTINF/i.test(pls[k])) continue;
+        for (let j = k + 1; j < pls.length; j++) {
+          const s = pls[j].trim();
           if (!s) continue;
           if (s.charAt(0) === '#') break;
           seg = s; break;
         }
       }
       if (!seg) continue;
-      const segUrl = seg.indexOf('http') === 0 ? seg : values[i].v.replace(/[^/]*$/, '') + seg;
-      const sg = await this.probe(segUrl, pageUrl, true);
+      const sg = await this.probe(seg, pageUrl, true);
       if (sg.code === 200 || sg.code === 206) {
-        const out = [];
-        for (let n = 0; n < values.length; n++) out.push({ n: values[n].n, v: values[n].v });
-        if (out.length > 1) return { parse: 0, url: { values: out, position: 0 }, header: header };
-        return { parse: 0, url: out[0].v, header: header };
+        if (vals.length > 1) return { parse: 0, url: { values: vals, position: 0 }, header: header };
+        return { parse: 0, url: vals[0].v, header: header };
       }
     }
 
-    // 分片层被拦（RBAC）→ 交 WebView，浏览器上下文通常能过
     return {
       parse: 1, url: pageUrl, header: header,
-      msg: '已解析到 3 档画质（' + values.map((x) => x.n).join('/') + '），但分片域名对当前网络/IP 返回 403，已改用网页嗅探'
+      msg: '已解析到 ' + vals.length + ' 档画质（' + vals.map((x) => x.n).join('/') + '），但分片校验未通过，已改用网页嗅探'
     };
   }
 }
