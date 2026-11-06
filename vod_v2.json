@@ -1,0 +1,27 @@
+{
+  "sites": [
+    {
+      "key": "missav_hls_list_fix_v2",
+      "name": "MissAV · 列表诊断修复版 v2",
+      "type": 3,
+      "api": "./missav_v2.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    }
+  ],
+  "rules": [
+    {
+      "name": "MissAV 媒体嗅探（后备）",
+      "hosts": [
+        "missav.ai"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer).*"
+      ]
+    }
+  ]
+}
