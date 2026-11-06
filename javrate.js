@@ -1,4 +1,4 @@
-﻿// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
+// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测（站点有 Cloudflare 托管挑战，页面路径对命令行一律 403，
@@ -171,6 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
+const SCRIPT_VER = 'javrate v5 (2026-11-07 02:2x)';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -496,6 +497,7 @@ export default class JavRate extends Spider {
   // 自检：把播放链路上每一步的原始状态码跑一遍，结果显示在简介里
   async selfTest() {
     const L = [];
+    L.push('⓪ 脚本版本：' + SCRIPT_VER);
     L.push('① proxyUrl 接口：' + (typeof this.proxyUrl));
     let pv = '(未调用)';
     try {
@@ -787,7 +789,7 @@ export default class JavRate extends Spider {
     try {
       if (typeof this.proxyUrl === 'function') {
         const u = this.proxyUrl(params);
-        if (u) return u;
+        if (u) return this.withExt(u, params && params.act);
       }
     } catch (e) { }
 
@@ -820,6 +822,14 @@ export default class JavRate extends Spider {
     }
   }
 
+  // 给代理地址补 .m3u8 / .ts 提示（播放器靠后缀判断媒体类型）
+  withExt(u, act) {
+    const s = str(u);
+    if (/\.(?:m3u8|ts|mp4)(?:\?|$)/i.test(s)) return s;
+    const e = act === 'seg' ? 'seg.ts' : 'playlist.m3u8';
+    return s + (s.indexOf('?') >= 0 ? '&' : '?') + 'e=' + e;
+  }
+
   stripTok(u) {
     const s = str(u).replace(/&amp;/g, '&');
     const i = s.indexOf('?');
@@ -836,6 +846,12 @@ export default class JavRate extends Spider {
     }
     abs = this.stripTok(abs);
     const act = /\.m3u8(?:$|\?)/i.test(abs) ? 'pl' : 'seg';
+    try {
+      if (typeof this.proxyUrl === 'function') {
+        const nu = this.proxyUrl({ act: act, m: mid, u: abs });
+        if (nu) return this.withExt(nu, act);
+      }
+    } catch (e) { }
     if (LOCAL.port) {
       return this.manualProxyUrl(LOCAL.port, LOCAL.siteKey, { act: act, m: mid, u: abs });
     }
@@ -969,6 +985,8 @@ export default class JavRate extends Spider {
     };
   }
 }
+
+
 
 
 
