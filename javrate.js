@@ -171,7 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
-const SCRIPT_VER = 'javrate v8 (2026-11-07 02:4x) 流式分片优先';
+const SCRIPT_VER = 'javrate v9 (2026-11-07 03:0x) Range完整回传';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -882,10 +882,43 @@ export default class JavRate extends Spider {
     const headers = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
 
     if (act === 'seg') {
-      // 优先使用宿主的流式接口，避免把整段视频复制进 QuickJS 内存；
-      // 没有 openStream 时再退回 buffer:3 的完整字节模式。
+      // 播放器可能把 Range 头合并到 proxy 参数中；有 Range 时必须完整回传
+      // 206 + Content-Range，否则播放器会在首个探测分片后停在 0 KB/s。
       if (HITS.length < 12) hit('   参数: ' + Object.keys(p).join(','));
+      const requestedRange = str(p.range || p.Range || p.RANGE);
       const streamHeaders = { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': '*/*' };
+
+      if (requestedRange) {
+        streamHeaders['Range'] = requestedRange;
+        try {
+          const r = await this.net.req(withTok, {
+            headers: streamHeaders, buffer: 3, timeout: 60000, callTimeout: 75000
+          });
+          const code = Number(r && r.code) || 0;
+          const buf = r && r.content;
+          const len = buf && (buf.byteLength || buf.length) || 0;
+          const rh = r && r.headers || {};
+          const contentRange = rh['content-range'] || rh['Content-Range'] || '';
+          const contentLength = rh['content-length'] || rh['Content-Length'] || String(len);
+          hit('   → range ' + requestedRange + ' / HTTP ' + code + ' / ' + len + 'B');
+          if ((code === 200 || code === 206) && len) {
+            const outHeaders = {
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'no-store',
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(contentLength)
+            };
+            if (contentRange) outHeaders['Content-Range'] = contentRange;
+            return [code, 'video/mp2t', buf, outHeaders];
+          }
+          return [code || 502, 'text/plain', ''];
+        } catch (e) {
+          hit('   → range 异常 ' + str(e && (e.message || e)).slice(0, 30));
+          return [502, 'text/plain', ''];
+        }
+      }
+
+      // 没有 Range 时优先流式，避免把完整分片复制进 QuickJS 内存。
       if (typeof this.net.openStream === 'function') {
         try {
           const handle = await this.net.openStream(withTok, {
@@ -900,7 +933,6 @@ export default class JavRate extends Spider {
           hit('   → stream 失败，改 buffer');
         }
       }
-      // 不透传 App 的 Range 探测；否则会得到 2KB 206 且缺 Content-Range。
       try {
         const r = await this.net.req(withTok, {
           headers: streamHeaders, buffer: 3, timeout: 60000, callTimeout: 75000
