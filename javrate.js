@@ -1,4 +1,4 @@
-// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
+﻿// FongMi / CatVod QuickJS — JavRate (javrate.com) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测（站点有 Cloudflare 托管挑战，页面路径对命令行一律 403，
@@ -170,6 +170,9 @@ const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,image
 const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
+// 播放器实际打到 /proxy 的记录（自检时展示）
+const HITS = [];
+function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
 const CLASSES = [
   { type_id: '/movie/new/{p}/', type_name: '最新更新' },
@@ -494,13 +497,18 @@ export default class JavRate extends Spider {
   async selfTest() {
     const L = [];
     L.push('① proxyUrl 接口：' + (typeof this.proxyUrl));
+    let pv = '(未调用)';
+    try {
+      if (typeof this.proxyUrl === 'function') pv = str(this.proxyUrl({ act: 'pl', m: 'x', u: 'https://e.com/a.m3u8' })).slice(0, 70) || '(返回空)';
+    } catch (e) { pv = '抛错:' + str(e && (e.message || e)).slice(0, 30); }
+    L.push('   proxyUrl() 返回：' + pv);
     let port = 0;
     try { port = await this.detectPort(); } catch (e) { }
     L.push('② 本地服务端口：' + (port || '未检测到（局域网服务可能没开）'));
     if (!port) {
       L.push('');
       L.push('→ 没有本地服务，代理用不了，只能退回网页播放');
-      return L.join('\n');
+      return this.finishSelf(L);
     }
     L.push('③ siteKey：' + (LOCAL.siteKey || '未确定'));
     let firstUrl = '';
@@ -512,24 +520,24 @@ export default class JavRate extends Spider {
       L.push('④ 取列表失败：' + str(e && (e.message || e)).slice(0, 60));
     }
     L.push('④ 测试影片：' + (firstUrl ? firstUrl.slice(-12) : '取不到'));
-    if (!firstUrl) return L.join('\n');
+    if (!firstUrl) return this.finishSelf(L);
     const ua = this.getUA();
     const pc = await this.playerContent('JavRate', firstUrl);
     L.push('⑤ playerContent：parse=' + pc.parse + ' / ' + str(pc.msg).slice(0, 40));
-    if (pc.parse !== 0 || !pc.url) return L.join('\n');
+    if (pc.parse !== 0 || !pc.url) return this.finishSelf(L);
     L.push('⑥ 代理地址：' + str(pc.url).slice(0, 80));
     let r1 = null;
     try {
       r1 = await this.net.req(pc.url, { headers: { 'User-Agent': ua }, timeout: 12000, callTimeout: 16000 });
     } catch (e) {
       L.push('⑦ playlist 请求异常：' + str(e && (e.message || e)).slice(0, 50));
-      return L.join('\n');
+      return this.finishSelf(L);
     }
     const c1 = str(r1 && r1.content);
     L.push('⑦ playlist：HTTP ' + (Number(r1 && r1.code) || 0) + ' / ' + c1.length + 'B / ' + (/#EXTM3U/.test(c1) ? 'm3u8正常' : '不是m3u8'));
     const v = c1.split(/\r?\n/).filter((x) => x && x.charAt(0) !== '#');
     L.push('   变体数：' + v.length);
-    if (!v.length) return L.join('\n');
+    if (!v.length) return this.finishSelf(L);
     let r2 = null;
     try {
       r2 = await this.net.req(v[0], { headers: { 'User-Agent': ua }, timeout: 12000, callTimeout: 16000 });
@@ -537,7 +545,7 @@ export default class JavRate extends Spider {
     const c2 = str(r2 && r2.content);
     const segs = c2.split(/\r?\n/).filter((x) => x && x.charAt(0) !== '#');
     L.push('⑧ 变体：HTTP ' + (Number(r2 && r2.code) || 0) + ' / 分片数 ' + segs.length);
-    if (!segs.length) return L.join('\n');
+    if (!segs.length) return this.finishSelf(L);
     let r3 = null;
     try {
       r3 = await this.net.req(segs[0], { headers: { 'User-Agent': ua, 'Range': 'bytes=0-2047' }, timeout: 12000, callTimeout: 16000 });
@@ -546,7 +554,18 @@ export default class JavRate extends Spider {
     L.push('⑨ 分片：HTTP ' + (Number(r3 && r3.code) || 0) + ' / ' + c3.length + 'B');
     L.push('   Location 旁路：' + (Number(r3 && r3.code) === 302 ? '是302（正常）' : '不是302'));
     L.push('');
-    L.push('①~⑨ 全绿仍黑屏 → 播放器侧问题（http 明文 或 127.0.0.1 被拦）');
+    return this.finishSelf(L);
+  }
+
+  // 自检收尾：无论前面在哪一步返回，都把播放器请求记录带上
+  finishSelf(L) {
+    L.push('');
+    L.push('⑩ 播放器请求记录（共 ' + HITS.length + ' 条）：');
+    if (!HITS.length) {
+      L.push('   （空 → 播放器没来请求代理，问题在交给播放器之前）');
+    } else {
+      for (let i = 0; i < HITS.length; i++) L.push('   ' + HITS[i]);
+    }
     return L.join('\n');
   }
 
@@ -828,6 +847,7 @@ export default class JavRate extends Spider {
     const act = str(p.act);
     const target = str(p.u);
     const mid = str(p.m);
+    hit(act + ' ← ' + str(target).slice(-30));
     if (!target) return [404, 'text/plain', 'missing url'];
     const ctx = CTX[mid];
     if (!ctx) return [404, 'text/plain', 'unknown movie'];
@@ -845,6 +865,7 @@ export default class JavRate extends Spider {
       //   · token 在重定向那一刻才生成，28 秒窗口足够
       // 若运行环境支持 openStream，则保留直连流模式作为备选（配置 LOCAL.stream=true）
       if (!LOCAL.stream) {
+        hit('   → 302 CDN');
         return [302, 'text/plain', '', {
           'Location': withTok,
           'Access-Control-Allow-Origin': '*',
@@ -948,6 +969,8 @@ export default class JavRate extends Spider {
     };
   }
 }
+
+
 
 
 
