@@ -1,0 +1,155 @@
+{
+  "sites": [
+    {
+      "key": "missav_v4",
+      "name": "MissAV V4",
+      "type": 3,
+      "api": "./missav_v5.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "javguru_v10",
+      "name": "Jav.Guru V10",
+      "type": 3,
+      "api": "./javguru_v10.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "airav_v1",
+      "name": "AirAV",
+      "type": 3,
+      "api": "./airav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    }
+  ],
+  "rules": [
+    {
+      "name": "MissAV 媒体嗅探",
+      "hosts": [
+        "missav.ai"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer|sample).*"
+      ]
+    },
+    {
+      "name": "Jav.Guru / 托管站 HLS",
+      "hosts": [
+        "javclan.com",
+        "javlesbians.com",
+        "shannoncoldalready.com",
+        "streamhihi.com",
+        "maxstream.org",
+        "s2.maxstream.org",
+        "vide0.net",
+        "playmogo.com",
+        "premilkyway.com",
+        "luxurytraveldeals.space",
+        "tnmr.org",
+        "cloudatacdn.com",
+        "huntrexus.com"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4)(?:\\?.*)?",
+        ".*/(?:master|index)[^/]*\\.(?:m3u8|txt)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:test-videos\\.co\\.uk|bigbuckbunny|sample|trailer|preview).*"
+      ]
+    },
+    {
+      "name": "AirAV HLS",
+      "hosts": [
+        "airav.io",
+        "jptt1.cc",
+        "cdn-mso1.jptt1.cc",
+        "iiooxx.rocks",
+        "cdn-freemsall.iiooxx.rocks"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4)(?:\\?.*)?",
+        ".*/hlsredirect/.*(?:index|master)[^/]*\\.m3u8(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer|sample|idol-icon).*"
+      ]
+    }
+  ],
+  "headers": [
+    {
+      "host": "jav.guru",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "cdn.javmiku.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "javclan.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "streamhihi.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "maxstream.org",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "playmogo.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://jav.guru/"
+      }
+    },
+    {
+      "host": "airav.io",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Referer": "https://airav.io/"
+      }
+    },
+    {
+      "host": "cdn-mso1.jptt1.cc",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://airav.io/"
+      }
+    },
+    {
+      "host": "cdn-freemsall.iiooxx.rocks",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://airav.io/"
+      }
+    }
+  ]
+}
