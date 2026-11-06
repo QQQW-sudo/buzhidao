@@ -668,7 +668,11 @@ export default class JavRate extends Spider {
 
   // 拼本地代理地址；params 只放我们自己的键（不要用 do，避免和 App 的 do 冲突）
   manualProxyUrl(port, siteKey, params) {
-    let url = 'http://127.0.0.1:' + port + '/proxy?do=js';
+    // 末尾带上真实后缀：FongMi 按 URL 后缀/是否含 .m3u8 选择 HlsMediaSource，
+    // 只写 /proxy?.... 会被当成普通媒体文件 → 黑屏不报错；
+    // 但分片必须标成 .ts，否则会被当 playlist 解析。
+    const ext = str(params && params.act) === 'seg' ? 'seg.ts' : 'playlist.m3u8';
+    let url = 'http://127.0.0.1:' + port + '/proxy?do=js&e=' + ext;
     if (siteKey) url += '&siteKey=' + encodeURIComponent(siteKey);
     const keys = Object.keys(params);
     for (let i = 0; i < keys.length; i++) {
@@ -859,9 +863,11 @@ export default class JavRate extends Spider {
       parse: 0,
       url: pu,
       header: { 'User-Agent': ua },
+      format: 'application/x-mpegURL',
       msg: '已通过本地代理逐请求补 token'
     };
   }
 }
+
 
 
