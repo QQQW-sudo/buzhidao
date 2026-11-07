@@ -171,7 +171,7 @@ const CTX = {};
 // 本地代理：端口与站点 key 只探测一次
 const LOCAL = { port: 0, siteKey: '' };
 // 播放器实际打到 /proxy 的记录（自检时展示）
-const SCRIPT_VER = 'javrate v10 (2026-11-07 03:1x) 多画质直出';
+const SCRIPT_VER = 'javrate v11 (2026-11-07) 外挂VTT字幕';
 const HITS = [];
 function hit(s) { try { HITS.push(str(s)); if (HITS.length > 12) HITS.shift(); } catch (e) { } }
 
@@ -984,6 +984,25 @@ export default class JavRate extends Spider {
     }
   }
 
+  extractSubtitle(phtml) {
+    const m = /<track\b[^>]*kind\s*=\s*["']subtitles["'][^>]*>/i.exec(str(phtml));
+    if (!m) return null;
+    const tag = m[0];
+    const attr = (name) => {
+      const x = new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", 'i').exec(tag);
+      return x ? decode(x[1] || x[2] || x[3] || '') : '';
+    };
+    const url = attr('src');
+    if (!/^https?:\/\//i.test(url)) return null;
+    return {
+      url: url,
+      name: attr('label') || '中文字幕',
+      lang: attr('srclang') || 'zh-Hant',
+      format: 'text/vtt',
+      flag: 0
+    };
+  }
+
   async playerContent(flag, id) {
     const ua = this.getUA();
     const pageUrl = isVideo(id) ? str(id) : abs(str(id), ROOT + '/');
@@ -1013,18 +1032,20 @@ export default class JavRate extends Spider {
     } catch (e) { }
     if (!phtml) return { parse: 1, url: playerUrl, header: header, msg: '播放器页打不开' };
 
+    const subtitle = this.extractSubtitle(phtml);
+    const subs = subtitle ? [subtitle] : [];
     const cfg = this.parseConfig(phtml, playerUrl);
-    if (!cfg) return { parse: 1, url: pageUrl, header: header, msg: '播放器配置解析失败（站点结构可能变了）' };
+    if (!cfg) return { parse: 1, url: pageUrl, header: header, subs: subs, msg: '播放器配置解析失败（站点结构可能变了）' };
     CTX[cfg.movieId] = cfg;
 
     const tok = await this.mintToken(cfg);
-    if (!tok) return { parse: 1, url: pageUrl, header: header, msg: '取 token 失败（签名接口被拒）' };
+    if (!tok) return { parse: 1, url: pageUrl, header: header, subs: subs, msg: '取 token 失败（签名接口被拒）' };
 
     // 构建代理地址并当场验证（验证会真的走一遍 token + 改写）
     const pu = await this.buildProxyUrl({ act: 'pl', m: cfg.movieId, u: cfg.master });
     if (!pu) {
       const diag = 'proxyUrl=' + (typeof this.proxyUrl) + '；本地端口=' + (LOCAL.port || '未检测到');
-      return { parse: 1, url: pageUrl, header: header, msg: '本地代理不可用（' + diag + '）' };
+      return { parse: 1, url: pageUrl, header: header, subs: subs, msg: '本地代理不可用（' + diag + '）' };
     }
 
     // 将 master 中的各变体拆成 FongMi 原生画质列表，避免 ExoPlayer 自己解析
@@ -1057,7 +1078,8 @@ export default class JavRate extends Spider {
             parse: 0,
             url: { values: values, position: 0 },
             header: { 'User-Agent': ua },
-            format: 'application/x-mpegURL'
+            format: 'application/x-mpegURL',
+            subs: subs
           };
         }
       }
@@ -1067,7 +1089,8 @@ export default class JavRate extends Spider {
       parse: 0,
       url: pu,
       header: { 'User-Agent': ua },
-      format: 'application/x-mpegURL'
+      format: 'application/x-mpegURL',
+      subs: subs
     };
   }
 }
