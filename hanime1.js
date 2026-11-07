@@ -27,6 +27,16 @@ const UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
 const REFERER = ROOT + '/';
 
+/* ---- 外挂中文字幕：subtitlecat（按番号匹配，找不到就跳过）----
+   SRT 的 URL 带括号，必须编码 %28/%29，否则 curl 侧当 glob 报错 */
+const SC_ROOT = 'https://www.subtitlecat.com';
+const SC_CACHE = {};
+
+function javCode(s) {
+  const m = /([A-Z]{2,6})[-_ ]?(\d{2,5})/.exec(str(s).toUpperCase());
+  return m ? (m[1] + '-' + m[2]) : '';
+}
+
 // 4 个排序 + 10 个分类（全部来自首页真实链接）
 const CLASSES = [
   { type_id: 's:最新上市', type_name: '最新上市' },
@@ -425,9 +435,12 @@ export default class Hanime1 extends Spider {
       return { parse: 0, url: '', msg: '讀取影片頁失敗：' + str(e && (e.message || e)) };
     }
 
+    const title = clean(first(html, [/<h3\b[^>]*id\s*=\s*["']shareBtn-title["'][^>]*>([\s\S]*?)<\/h3>/i]));
+    const subs = await this.findSubs(title);
+
     const srcs = parseSources(html);
     if (!srcs.length) {
-      return { parse: 0, url: '', msg: '影片頁沒有 <source> 播放源（頁面 ' + html.length + 'B）；可能已下架或播放器改版' };
+      return { parse: 0, url: '', subs: subs, msg: '影片頁沒有 <source> 播放源（頁面 ' + html.length + 'B）；可能已下架或播放器改版' };
     }
 
     // HLS 分支：master 有多档时交给播放器原生切换
@@ -437,14 +450,14 @@ export default class Hanime1 extends Spider {
       const mr = await this.fetchText(master);
       if (mr.ok && /#EXTM3U/i.test(mr.body)) {
         const values = parseMaster(mr.body, master);
-        if (values.length > 1) return { parse: 0, url: { values: values, position: 0 }, header: header };
-        if (values.length === 1) return { parse: 0, url: values[0].v, header: header };
-        return { parse: 0, url: master, header: header };
+        if (values.length > 1) return { parse: 0, url: { values: values, position: 0 }, header: header, subs: subs };
+        if (values.length === 1) return { parse: 0, url: values[0].v, header: header, subs: subs };
+        return { parse: 0, url: master, header: header, subs: subs };
       }
     }
 
     const mp4 = srcs.filter((x) => !/\.m3u8/i.test(x.v));
-    if (!mp4.length) return { parse: 0, url: hlsList[0].v, header: header };
+    if (!mp4.length) return { parse: 0, url: hlsList[0].v, header: header, subs: subs };
 
     // 逐档实测：Range 0-1023，要求 200/206，否则该档标记不可用（不编造可播）
     const checked = [];
@@ -457,8 +470,56 @@ export default class Hanime1 extends Spider {
     const usable = checked.length ? checked : mp4;
 
     const values = usable.map((x) => ({ n: x.n, v: x.v }));
-    if (values.length > 1) return { parse: 0, url: { values: values, position: 0 }, header: header };
-    return { parse: 0, url: values[0].v, header: header };
+    if (values.length > 1) return { parse: 0, url: { values: values, position: 0 }, header: header, subs: subs };
+    return { parse: 0, url: values[0].v, header: header, subs: subs };
+  }
+
+  /* ---- subtitlecat：按番号找中文字幕（zh-CN 优先，其次 zh-TW）---- */
+  async findSubs(title) {
+    const code = javCode(title);
+    if (!code) return [];
+    const hit = SC_CACHE[code];
+    if (hit && Date.now() - hit.at < 600000) return hit.subs;
+
+    const out = [];
+    try {
+      const sr = await this.fetchText(SC_ROOT + '/index.php?search=' + encodeURIComponent(code));
+      if (!sr.ok || !sr.body) { SC_CACHE[code] = { at: Date.now(), subs: out }; return out; }
+
+      const pages = [];
+      const rePage = /href="(subs\/[^"]+\.html)"/g;
+      let m;
+      while ((m = rePage.exec(sr.body)) !== null) {
+        if (pages.indexOf(m[1]) < 0) pages.push(m[1]);
+      }
+
+      for (let i = 0; i < pages.length && out.length < 2; i++) {
+        const dr = await this.fetchText(SC_ROOT + '/' + pages[i]);
+        if (!dr.ok || !dr.body) continue;
+        let pick = '';
+        const reSrt = /href="([^"]+\.srt)"/g;
+        let mm;
+        while ((mm = reSrt.exec(dr.body)) !== null) {
+          if (/-zh-CN\.srt$/i.test(mm[1])) { pick = mm[1]; break; }
+          if (!pick && /-zh-TW\.srt$/i.test(mm[1])) pick = mm[1];
+        }
+        if (!pick) continue;
+        const href = pick.replace(/&amp;/g, '&');
+        const url = (SC_ROOT + (href.charAt(0) === '/' ? '' : '/') + href)
+          .replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/ /g, '%20');
+        let label = href.replace(/^\//, '').replace(/^subs\/\d+\//, '').replace(/-zh-(?:CN|TW)\.srt$/i, '');
+        try { label = decodeURIComponent(label); } catch (e) { }
+        out.push({
+          url: url,
+          name: ('中字 · ' + label).slice(0, 60),
+          lang: 'zh-CN',
+          format: 'application/x-subrip',
+          flag: 0
+        });
+      }
+    } catch (e) { }
+    SC_CACHE[code] = { at: Date.now(), subs: out };
+    return out;
   }
 
   async fetchText(url) {

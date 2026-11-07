@@ -1,4 +1,4 @@
-﻿// FongMi / CatVod QuickJS — AV01 (av01.media) 适配 V1
+// FongMi / CatVod QuickJS — AV01 (av01.media) 适配 V1
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-06 实测结论（站点是纯 SPA，没有可解析的 HTML，只能走它的 JSON API）：
@@ -298,13 +298,18 @@ export default class AV01 extends Spider {
   }
 
   /* -------- 播放 --------
-     实测链路（缺一步都不行）：
-       1) GET files.iw01.xyz/edge/geo.js?json        → ip / expires / token_v2（IP 绑定，5 分钟）
-       2) GET /api/v1/videos/{id}/playlist?expires&ip&token_v2
-          → {"src":"data:application/x-mpegurl;base64,..."}  里面是 3 档变体，每个都带 CDN 的 access_token
-       3) 变体不能直连 customers.iw01.xyz（会 403 Forbidden Resource Pattern），
-          必须走站点代理：/api/v1/videos/{id}/manifest/<文件名>?access_token=<CDN token>
-       4) 代理返回的 playlist 里，分片地址自带 access_token → 分片实测 206 video/mp4
+     实测链路（2026-11-07 复测，修正了画质档位）：
+       1) GET files.iw01.xyz/edge/geo.js?json → ip / expires / token_v2（IP 绑定，5 分钟）
+       2) **画质梯度以 /api/v1/videos/{id}/manifest/master.m3u8 为准**：
+          实测该文件固定给 3 档（640x360 / 1280x720 / 1920x1080）。
+          而 /playlist?...&token_v2 这条接口对机房 IP 只回 2 档（360/720，没有 1080），
+          旧版只读 playlist，所以 1080p 一直“消失”——这是脚本问题，不是片源没有。
+       3) 变体不能直连 customers.iw01.xyz（403 Forbidden Resource Pattern），
+          必须走站点代理 /api/v1/videos/{id}/manifest/<文件名>；
+          playlist 里带 access_token 的文件名优先用带 token 的地址。
+       4) 1080p 变体的分片走 customers.iw01.xyz/api/v1/videos/{id}/generate?...&type=media
+          （服务端转封装），实测 200 video/iso.segment；360/720 的 m4s 在机房 IP 上会 403，
+          手机住宅 IP 正常，所以这里不再用“分片必须 206”来否掉整档。
   */
   async playerContent(flag, id) {
     const vid = idOf(isVideo(id) ? id : videoUrl(str(id)));
@@ -318,72 +323,90 @@ export default class AV01 extends Spider {
       return { parse: 1, url: pageUrl, header: header, msg: '取不到站点鉴权信息（geo 接口失败），已改用网页嗅探' };
     }
 
+    // ① 带 token 的 playlist（可能只有 2 档）：拿「文件名 → access_token」映射
+    const tokenMap = {};
+    const plVals = [];
     const plPath = '/api/v1/videos/' + vid + '/playlist?expires=' + encodeURIComponent(geo.expires) +
       '&ip=' + encodeURIComponent(geo.ip) + '&token_v2=' + encodeURIComponent(geo.token_v2);
     const pl = await this.api(plPath, { referer: pageUrl });
-    if (!pl.ok || !pl.data || !pl.data.src) {
-      return { parse: 1, url: pageUrl, header: header, msg: '播放列表接口失败（' + (pl.error || '无 src') + '），已改用网页嗅探' };
-    }
-
-    const txt = this.decodeDataUri(pl.data.src);
-    if (!txt) {
-      return { parse: 1, url: pageUrl, header: header, msg: '播放列表解码失败，已改用网页嗅探' };
-    }
-
-    const lines = txt.split(/\r?\n/);
-    const vals = [];
-    for (let i = 0; i < lines.length; i++) {
-      if (!/^#EXT-X-STREAM-INF/i.test(lines[i])) continue;
-      let next = '';
-      for (let j = i + 1; j < lines.length; j++) {
-        const s = lines[j].trim();
-        if (!s) continue;
-        if (s.charAt(0) === '#') break;
-        next = s; break;
-      }
-      if (!next) continue;
-      const res = /RESOLUTION\s*=\s*(\d+)x(\d+)/i.exec(lines[i]);
-      const h = res ? Number(res[2]) : 0;
-      const tok = /[?&]access_token=([^&]+)/.exec(next);
-      const file = (next.split('?')[0].split('/').pop() || '');
-      if (!tok || !file) continue;
-      // CDN 直连会被拒，必须走站点 manifest 代理
-      const proxied = ROOT + '/api/v1/videos/' + vid + '/manifest/' + file + '?access_token=' + tok[1];
-      vals.push({ n: h ? h + 'P' : '线路', v: proxied, h: h });
-    }
-    vals.sort((a, b) => b.h - a.h);
-
-    if (!vals.length) {
-      return { parse: 1, url: pageUrl, header: header, msg: '播放列表里没有可用画质，已改用网页嗅探' };
-    }
-
-    // 校验：代理变体 200 + 首个分片 206
-    for (let i = 0; i < vals.length; i++) {
-      const p = await this.probe(vals[i].v, pageUrl, false);
-      if (p.code < 200 || p.code >= 400) continue;
-      const pls = p.body.split(/\r?\n/);
-      let seg = '';
-      for (let k = 0; k < pls.length && !seg; k++) {
-        if (!/^#EXTINF/i.test(pls[k])) continue;
-        for (let j = k + 1; j < pls.length; j++) {
-          const s = pls[j].trim();
+    if (pl.ok && pl.data && pl.data.src) {
+      const txt = this.decodeDataUri(pl.data.src);
+      const lines = str(txt).split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        if (!/^#EXT-X-STREAM-INF/i.test(lines[i])) continue;
+        let next = '';
+        for (let j = i + 1; j < lines.length; j++) {
+          const s = lines[j].trim();
           if (!s) continue;
           if (s.charAt(0) === '#') break;
-          seg = s; break;
+          next = s; break;
         }
-      }
-      if (!seg) continue;
-      const sg = await this.probe(seg, pageUrl, true);
-      if (sg.code === 200 || sg.code === 206) {
-        if (vals.length > 1) return { parse: 0, url: { values: vals, position: 0 }, header: header };
-        return { parse: 0, url: vals[0].v, header: header };
+        if (!next) continue;
+        const res = /RESOLUTION\s*=\s*(\d+)x(\d+)/i.exec(lines[i]);
+        const h = res ? Number(res[2]) : 0;
+        const tok = /[?&]access_token=([^&]+)/.exec(next);
+        const file = (next.split('?')[0].split('/').pop() || '');
+        if (!tok || !file) continue;
+        tokenMap[file] = tok[1];
+        plVals.push({ n: h ? h + 'P' : '线路', v: ROOT + '/api/v1/videos/' + vid + '/manifest/' + file + '?access_token=' + tok[1], h: h });
       }
     }
 
-    return {
-      parse: 1, url: pageUrl, header: header,
-      msg: '已解析到 ' + vals.length + ' 档画质（' + vals.map((x) => x.n).join('/') + '），但分片校验未通过，已改用网页嗅探'
-    };
+    // ② 画质梯度以 master.m3u8 为准（实测 3 档，含 1080p）
+    const mres = await this.probe(ROOT + '/api/v1/videos/' + vid + '/manifest/master.m3u8', pageUrl, false);
+    const masterVals = [];
+    if (mres.code >= 200 && mres.code < 400 && /#EXTM3U/i.test(mres.body)) {
+      const ml = mres.body.split(/\r?\n/);
+      for (let i = 0; i < ml.length; i++) {
+        if (!/^#EXT-X-STREAM-INF/i.test(ml[i])) continue;
+        let next = '';
+        for (let j = i + 1; j < ml.length; j++) {
+          const s = ml[j].trim();
+          if (!s) continue;
+          if (s.charAt(0) === '#') break;
+          next = s; break;
+        }
+        if (!next) continue;
+        const res = /RESOLUTION\s*=\s*(\d+)x(\d+)/i.exec(ml[i]);
+        const h = res ? Number(res[2]) : 0;
+        const bare = next.split('?')[0];
+        const file = bare.split('/').pop() || '';
+        if (!file) continue;
+        const tok = tokenMap[file];
+        masterVals.push({
+          n: h ? h + 'P' : '线路',
+          v: ROOT + '/api/v1/videos/' + vid + '/manifest/' + file + (tok ? '?access_token=' + tok : ''),
+          h: h
+        });
+      }
+    }
+
+    let vals = masterVals.length ? masterVals : plVals;
+    if (!vals.length) {
+      return { parse: 1, url: pageUrl, header: header, msg: 'master.m3u8 与 playlist 都没有可用画质，已改用网页嗅探' };
+    }
+
+    // 去重 + 按高度降序
+    const seen = {};
+    const uniq = [];
+    for (let i = 0; i < vals.length; i++) {
+      const key = vals[i].v.replace(/[?&]access_token=[^&]+/, '');
+      if (seen[key]) continue;
+      seen[key] = 1;
+      uniq.push(vals[i]);
+    }
+    uniq.sort((a, b) => b.h - a.h);
+
+    // ③ 只保留「站点代理能返回播放列表」的档位（分片 403 属机房 IP 的 RBAC，不据此砍档）
+    const ok = [];
+    for (let i = 0; i < uniq.length; i++) {
+      const p = await this.probe(uniq[i].v, pageUrl, false);
+      if (p.code >= 200 && p.code < 400 && /#EXTM3U/i.test(p.body)) ok.push(uniq[i]);
+    }
+    const finalVals = ok.length ? ok : uniq;
+
+    if (finalVals.length > 1) return { parse: 0, url: { values: finalVals, position: 0 }, header: header };
+    return { parse: 0, url: finalVals[0].v, header: header };
   }
 }
 
