@@ -80,6 +80,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "taiav_v1",
+      "name": "Taiav",
+      "type": 3,
+      "api": "./taiav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -239,6 +248,23 @@
       ],
       "exclude": [
         ".*(?:preview|_preview\\.mp4|event_reporting|stats\\.php).*"
+      ]
+    },
+    {
+      "name": "Taiav / snmovie",
+      "hosts": [
+        "taiav.com",
+        "www.taiav.com",
+        "snmovie.com",
+        "v11cdn.snmovie.com",
+        "img.storyofthepast.xyz"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|ts|m4s)(?:\\?.*)?",
+        ".*/videos/\\d{6}/\\d{2}/[0-9a-f]{24}/.*"
+      ],
+      "exclude": [
+        ".*(?:preview|thumbnails|poster).*"
       ]
     }
   ],
@@ -474,6 +500,22 @@
       "header": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "Referer": "https://www.xasiat.com/"
+      }
+    },
+    {
+      "host": "taiav.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://taiav.com/cn"
+      }
+    },
+    {
+      "host": "v11cdn.snmovie.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://taiav.com/"
       }
     }
   ]
