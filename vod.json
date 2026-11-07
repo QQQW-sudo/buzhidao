@@ -71,6 +71,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "xasiat_v1",
+      "name": "Xasiat",
+      "type": 3,
+      "api": "./xasiat.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -213,6 +222,23 @@
       ],
       "exclude": [
         ".*(?:ads|preview|trailer|sample|ifengyue|qf/).*"
+      ]
+    },
+    {
+      "name": "Xasiat / xascdn",
+      "hosts": [
+        "xasiat.com",
+        "www.xasiat.com",
+        "xascdn.li",
+        "pic.xascdn.li",
+        "cabhs-ocrs3.xascdn.li"
+      ],
+      "regex": [
+        ".*\\.(?:mp4|m3u8|ts)(?:\\?.*)?",
+        ".*/get_file/.*"
+      ],
+      "exclude": [
+        ".*(?:preview|_preview\\.mp4|event_reporting|stats\\.php).*"
       ]
     }
   ],
@@ -426,6 +452,29 @@
     {
       "host": "cdn17.11yun.space",
       "header": { "Referer": "https://kanav.ad/" }
+    },
+    {
+      "host": "www.xasiat.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "ja,en;q=0.8",
+        "Referer": "https://www.xasiat.com/ja/"
+      }
+    },
+    {
+      "host": "xasiat.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://www.xasiat.com/ja/"
+      }
+    },
+    {
+      "host": "cabhs-ocrs3.xascdn.li",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://www.xasiat.com/"
+      }
     }
   ]
 }
