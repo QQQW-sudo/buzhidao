@@ -62,6 +62,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "kanav_v1",
+      "name": "KanAV",
+      "type": 3,
+      "api": "./kanav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -186,6 +195,24 @@
       ],
       "exclude": [
         ".*(?:ads|preview|trailer|sample|whitetrafsa).*"
+      ]
+    },
+    {
+      "name": "KanAV / 11yun HLS",
+      "hosts": [
+        "kanav.ad",
+        "11yun.space",
+        "cdn14.11yun.space",
+        "cdn15.11yun.space",
+        "cdn16.11yun.space",
+        "cdn17.11yun.space"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|ts|m4s)(?:\\?.*)?",
+        ".*/vod/play/id/\\d+/.*"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer|sample|ifengyue|qf/).*"
       ]
     }
   ],
@@ -374,6 +401,31 @@
         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "Referer": "https://avbebe.com/"
       }
+    },
+    {
+      "host": "kanav.ad",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://kanav.ad/"
+      }
+    },
+    {
+      "host": "cdn14.11yun.space",
+      "header": { "Referer": "https://kanav.ad/" }
+    },
+    {
+      "host": "cdn15.11yun.space",
+      "header": { "Referer": "https://kanav.ad/" }
+    },
+    {
+      "host": "cdn16.11yun.space",
+      "header": { "Referer": "https://kanav.ad/" }
+    },
+    {
+      "host": "cdn17.11yun.space",
+      "header": { "Referer": "https://kanav.ad/" }
     }
   ]
 }
