@@ -21,6 +21,78 @@
 //  5) 防盗链：CDN 直链本身不校验 Referer（带不带都能 302），但统一带上更稳。
 import { Spider } from 'catvod';
 
+/* ---- subtitlecat 外挂中文字幕（按番号匹配，查不到就跳过，绝不影响播放）---- */
+const SC_ROOT = 'https://www.subtitlecat.com';
+const SC_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const SC_CACHE = {};
+function scCode(s) {
+  const m = /([A-Z]{2,6})[-_ ]?(\d{2,5})/.exec(String(s == null ? '' : s).toUpperCase());
+  return m ? m[1] + '-' + m[2] : '';
+}
+function scTitle(html) {
+  const t = String(html || '');
+  const m = /<meta[^>]+property\s*=\s*["']og:title["'][^>]*content\s*=\s*["']([^"']+)/i.exec(t)
+    || /<title[^>]*>([\s\S]*?)<\/title>/i.exec(t)
+    || /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(t);
+  return m ? String(m[1]).replace(/<[^>]+>/g, ' ') : '';
+}
+// hint 里要能提到番号；SRT 链接带括号，必须编码 %28/%29，否则 curl 侧当 glob 报错
+async function scFindSubs(net, hint) {
+  if (!net || !net.req) return [];
+  const code = scCode(hint);
+  if (!code) return [];
+  const hit = SC_CACHE[code];
+  if (hit && Date.now() - hit.at < 600000) return hit.subs;
+  const out = [];
+  const get = async (u) => {
+    try {
+      const r = await net.req(u, { headers: { 'User-Agent': SC_UA, 'Accept': 'text/html,*/*' }, timeout: 9000, callTimeout: 13000 });
+      const c = Number(r && r.code) || 0;
+      return c >= 200 && c < 400 ? String((r && r.content) || '') : '';
+    } catch (e) { return ''; }
+  };
+  // 严格匹配：搜索结果里必须出现「同一个番号」，SSIN-111 不能拿 SSIN-112 的
+  const exact = new RegExp('(^|[^A-Z0-9])' + code.replace('-', '[-_ ]?') + '([^0-9]|$)', 'i');
+  try {
+    const list = await get(SC_ROOT + '/index.php?search=' + encodeURIComponent(code));
+    if (!list || /0 subtitles found|no subtitles found|No results/i.test(list)) {
+      SC_CACHE[code] = { at: Date.now(), subs: out };
+      return out;
+    }
+    const pages = [];
+    const reRow = /<tr[^>]*>([\s\S]*?)<\/tr>/g;
+    let row;
+    while ((row = reRow.exec(list)) !== null) {
+      const text = row[1].replace(/<[^>]+>/g, ' ');
+      if (!exact.test(text)) continue;
+      const lk = /href="(subs\/[^"]+\.html)"/.exec(row[1]);
+      if (lk && pages.indexOf(lk[1]) < 0) pages.push(lk[1]);
+    }
+    for (let i = 0; i < pages.length && out.length < 2; i++) {
+      const d = await get(SC_ROOT + '/' + pages[i]);
+      if (!d || !exact.test(scTitle(d))) continue;
+      let pick = '';
+      const reS = /href="([^"]+\.srt)"/g;
+      let mm;
+      while ((mm = reS.exec(d)) !== null) {
+        if (!exact.test(mm[1])) continue;
+        if (/-zh-CN\.srt$/i.test(mm[1])) { pick = mm[1]; break; }
+        if (!pick && /-zh-TW\.srt$/i.test(mm[1])) pick = mm[1];
+      }
+      if (!pick) continue;
+      const href = pick.replace(/&amp;/g, '&');
+      const url = (SC_ROOT + (href.charAt(0) === '/' ? '' : '/') + href)
+        .replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/ /g, '%20');
+      let label = href.replace(/^\//, '').replace(/^subs\/\d+\//, '').replace(/-zh-(?:CN|TW)\.srt$/i, '');
+      try { label = decodeURIComponent(label); } catch (e) { }
+      out.push({ url: url, name: ('中字 · ' + label).slice(0, 60), lang: 'zh-CN', format: 'application/x-subrip', flag: 4 });
+    }
+  } catch (e) { }
+  SC_CACHE[code] = { at: Date.now(), subs: out };
+  return out;
+}
+
+
 const ROOT = 'https://www.xasiat.com';
 const LANG = '/ja';
 const DEFAULT_UA = 'Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
@@ -61,6 +133,45 @@ function attribute(tag, name) {
   const re = new RegExp('\\b' + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", 'i');
   const m = str(tag).match(re);
   return m ? decode(m[1] || m[2] || m[3] || '') : '';
+}
+
+/* 封面地址归一化：
+   - 站点 lazy-load 用 data-original / data-webp，新模板可能换 data-src / data-lazy-src
+   - 可能出现 //pic... 或 /contents/...，旧逻辑会直接丢掉，导致整页无封面
+   - data:image/gif... 是占位图，必须跳过 */
+function absPic(u) {
+  const p = str(u).trim();
+  if (!p || /^(?:data:|blob:|javascript:)/i.test(p)) return '';
+  if (/^\/\//.test(p)) return 'https:' + p;
+  if (/^https?:\/\//i.test(p)) return p;
+  if (p.charAt(0) === '/') return ROOT + p;
+  return '';
+}
+
+function pickPic(tag) {
+  const order = ['data-original', 'data-webp', 'data-src', 'data-lazy-src', 'data-image', 'src'];
+  for (let i = 0; i < order.length; i++) {
+    const v = absPic(attribute(tag, order[i]));
+    if (v && !/(?:blank|lazy|placeholder|spacer|1x1|transparent)/i.test(v)) return v;
+  }
+  const ss = attribute(tag, 'srcset') || attribute(tag, 'data-srcset');
+  if (ss) {
+    const first = ss.split(',')[0].trim().split(/\s+/)[0];
+    const v = absPic(first);
+    if (v) return v;
+  }
+  return '';
+}
+
+/* 封面兜底：
+   实测 pic.xascdn.li → xasiat-pic.b-cdn.net 在部分 DNS（如 223.5.5.5）下被污染成 127.0.0.1，
+   于是整页封面空白，而视频 CDN（cabhs-ocrs3）解析正常 → “能播但没图”。
+   这里把封面统一交给 wsrv.nl 取图（服务端拉取，绕开本地 DNS）。 */
+function cover(u) {
+  const p = absPic(u);
+  if (!p) return '';
+  if (!/xascdn\.li|b-cdn\.net/i.test(p)) return p;
+  return 'https://wsrv.nl/?url=' + encodeURIComponent(p) + '&w=480&fit=cover';
 }
 
 // flashvars 是 JS 对象字面量（单引号），不是 JSON，逐字段取
@@ -133,9 +244,7 @@ export default class Xasiat extends Spider {
       if (seen[vid]) continue;
       const inner = m[3] || '';
       const img = /<img\b[^>]*>/i.exec(inner);
-      let pic = '';
-      if (img) pic = attribute(img[0], 'data-original') || attribute(img[0], 'data-webp') || attribute(img[0], 'src') || '';
-      if (pic && !/^https?:\/\//i.test(pic)) pic = '';
+      const pic = img ? cover(pickPic(img[0])) : '';
       let title = attribute('<a ' + m[1] + '>', 'title');
       if (!title && img) title = attribute(img[0], 'alt');
       if (!title) title = clean(inner);
@@ -254,7 +363,7 @@ export default class Xasiat extends Spider {
       }
       const p = this.parsePlayer(r.body);
       const og = (/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i.exec(r.body) || [])[1] || '';
-      const pic = (/^https?:\/\//i.test(og) ? og : '');
+      const pic = cover(og);
       const name = clean(p.title) || ('#' + (id.match(/\/videos\/(\d+)/) || ['', ''])[1]);
 
       const content = [
@@ -284,13 +393,14 @@ export default class Xasiat extends Spider {
     const r = await this.http(pageUrl);
     if (!r.ok) return { parse: 1, url: pageUrl, header: header, msg: '读取详情页失败：' + r.error };
 
+    const subs = await scFindSubs(this.net, scTitle(r.body) + ' ' + pageUrl);
     const p = this.parsePlayer(r.body);
-    if (!p.values.length) return { parse: 1, url: pageUrl, header: header, msg: '页面里没有找到播放地址' };
+    if (!p.values.length) return { parse: 1, url: pageUrl, header: header, subs: subs, msg: '页面里没有找到播放地址' };
 
     // 两档：Best Quality / SD
     if (p.values.length > 1) {
-      return { parse: 0, url: { values: p.values, position: 0 }, header: header, format: 'video/mp4' };
+      return { parse: 0, url: { values: p.values, position: 0 }, header: header, format: 'video/mp4', subs: subs };
     }
-    return { parse: 0, url: p.values[0].v, header: header, format: 'video/mp4' };
+    return { parse: 0, url: p.values[0].v, header: header, format: 'video/mp4', subs: subs };
   }
 }
