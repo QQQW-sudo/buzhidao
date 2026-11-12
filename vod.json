@@ -98,6 +98,24 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "libvio_v1",
+      "name": "LIBVIO",
+      "type": 3,
+      "api": "./libvio.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "vidhub_v1",
+      "name": "VidHub 视频库",
+      "type": 3,
+      "api": "./vidhub.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -289,6 +307,38 @@
       ],
       "exclude": [
         ".*(?:image/|thumbnail|\\.jpg|\\.png|preview|ads).*"
+      ]
+    },
+    {
+      "name": "LIBVIO 在线媒体",
+      "hosts": [
+        "www.libvio.lat",
+        "hd.ticktockwow.com",
+        "samtory.cn",
+        "bvglb.com",
+        "video-cn.douyin.com",
+        "nbyjson.top"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|mpd|flv|ts|m4s)(?:\\?.*)?",
+        ".*/nby/m3u8/(?:getM3u8|play/ts/).*"
+      ],
+      "exclude": [
+        ".*(?:preview|trailer|/ads/|pan\\.quark|pan\\.baidu|drive\\.uc).*"
+      ]
+    },
+    {
+      "name": "VidHub 在线媒体",
+      "hosts": [
+        "vidhub1.cc",
+        "v.lzcdn27.com",
+        "vod.ffzy-bofang.com"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|ts|m4s)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:preview|trailer|/ads/|pan\\.quark|pan\\.baidu).*"
       ]
     }
   ],
@@ -489,19 +539,27 @@
     },
     {
       "host": "cdn14.11yun.space",
-      "header": { "Referer": "https://kanav.ad/" }
+      "header": {
+        "Referer": "https://kanav.ad/"
+      }
     },
     {
       "host": "cdn15.11yun.space",
-      "header": { "Referer": "https://kanav.ad/" }
+      "header": {
+        "Referer": "https://kanav.ad/"
+      }
     },
     {
       "host": "cdn16.11yun.space",
-      "header": { "Referer": "https://kanav.ad/" }
+      "header": {
+        "Referer": "https://kanav.ad/"
+      }
     },
     {
       "host": "cdn17.11yun.space",
-      "header": { "Referer": "https://kanav.ad/" }
+      "header": {
+        "Referer": "https://kanav.ad/"
+      }
     },
     {
       "host": "www.xasiat.com",
@@ -579,6 +637,63 @@
       "header": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "Referer": "https://hanime1.me/"
+      }
+    },
+    {
+      "host": "www.libvio.lat",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://www.libvio.lat/"
+      }
+    },
+    {
+      "host": "hd.ticktockwow.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://www.libvio.lat/"
+      }
+    },
+    {
+      "host": "samtory.cn",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "host": "bvglb.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "host": "video-cn.douyin.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "host": "nbyjson.top",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "host": "vidhub1.cc",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://vidhub1.cc/"
+      }
+    },
+    {
+      "host": "v.lzcdn27.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      }
+    },
+    {
+      "host": "vod.ffzy-bofang.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
       }
     }
   ]
