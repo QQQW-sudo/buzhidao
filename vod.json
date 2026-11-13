@@ -109,10 +109,10 @@
       "changeable": 1
     },
     {
-      "key": "vidhub_v1",
-      "name": "VidHub 视频库",
+      "key": "ikanpp_v1",
+      "name": "iKanPP",
       "type": 3,
-      "api": "./vidhub.js",
+      "api": "./ikanpp.js",
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
@@ -328,17 +328,17 @@
       ]
     },
     {
-      "name": "VidHub 在线媒体",
+      "name": "iKanPP 在线媒体",
       "hosts": [
-        "vidhub1.cc",
-        "v.lzcdn27.com",
-        "vod.ffzy-bofang.com"
+        "www.ikanpp.com",
+        "lf6-csp-sign.bytetos.com",
+        "v.lzcdn27.com"
       ],
       "regex": [
         ".*\\.(?:m3u8|mp4|ts|m4s)(?:\\?.*)?"
       ],
       "exclude": [
-        ".*(?:preview|trailer|/ads/|pan\\.quark|pan\\.baidu).*"
+        ".*(?:preview|trailer|/ads/|download|magnet).*"
       ]
     }
   ],
@@ -678,22 +678,22 @@
       }
     },
     {
-      "host": "vidhub1.cc",
+      "host": "www.ikanpp.com",
       "header": {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Referer": "https://vidhub1.cc/"
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://www.ikanpp.com/"
+      }
+    },
+    {
+      "host": "lf6-csp-sign.bytetos.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
       }
     },
     {
       "host": "v.lzcdn27.com",
       "header": {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-      }
-    },
-    {
-      "host": "vod.ffzy-bofang.com",
-      "header": {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
       }
     }
   ]
