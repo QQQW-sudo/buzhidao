@@ -116,6 +116,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "ikanx_v1",
+      "name": "iKanX",
+      "type": 3,
+      "api": "./ikanx.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -333,6 +342,23 @@
         "www.ikanpp.com",
         "lf6-csp-sign.bytetos.com",
         "v.lzcdn27.com"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|ts|m4s)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:preview|trailer|/ads/|download|magnet).*"
+      ]
+    },
+    {
+      "name": "iKanX 在线媒体",
+      "hosts": [
+        "ikanx.com",
+        "2609.v155p.com",
+        "c10.hs100.top",
+        "155p261111.com",
+        "155p261028.com",
+        "xyzygif.com"
       ],
       "regex": [
         ".*\\.(?:m3u8|mp4|ts|m4s)(?:\\?.*)?"
@@ -692,6 +718,43 @@
     },
     {
       "host": "v.lzcdn27.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "ikanx.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://ikanx.com/"
+      }
+    },
+    {
+      "host": "2609.v155p.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "c10.hs100.top",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "155p261111.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "155p261028.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "xyzygif.com",
       "header": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
       }
