@@ -125,6 +125,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "ggjav_v1",
+      "name": "GGJAV",
+      "type": 3,
+      "api": "./ggjav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -365,6 +374,20 @@
       ],
       "exclude": [
         ".*(?:preview|trailer|/ads/|download|magnet).*"
+      ]
+    },
+    {
+      "name": "GGJAV 站内 HLS",
+      "hosts": [
+        "ggjav.com",
+        "video-1.ggjav.com",
+        "cdn-1.ggjav.com"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|mp4|ts)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads|preview|trailer|sample|advert).*"
       ]
     }
   ],
@@ -757,6 +780,29 @@
       "host": "xyzygif.com",
       "header": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "ggjav.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Referer": "https://ggjav.com/"
+      }
+    },
+    {
+      "host": "video-1.ggjav.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://ggjav.com/"
+      }
+    },
+    {
+      "host": "cdn-1.ggjav.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
+        "Referer": "https://ggjav.com/"
       }
     }
   ]
