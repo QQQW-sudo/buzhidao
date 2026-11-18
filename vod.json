@@ -152,6 +152,24 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "rou_v1",
+      "name": "肉視頻",
+      "type": 3,
+      "api": "./rou.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
+    },
+    {
+      "key": "ppp_v1",
+      "name": "PPP.Porn",
+      "type": 3,
+      "api": "./ppp.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -444,6 +462,41 @@
       ],
       "exclude": [
         ".*(?:preview|trailer|/ads/|smartpop|download|magnet).*"
+      ]
+    },
+    {
+      "name": "肉視頻 媒體",
+      "hosts": [
+        "rou.video",
+        "v.rn252.xyz",
+        "lacz71.xyz",
+        "fugg65.xyz",
+        "darq32.xyz",
+        "xajh79.xyz",
+        "hidx16.xyz",
+        "fucv65.xyz",
+        "bkcdn.net"
+      ],
+      "regex": [
+        ".*\\\\.(?:m3u8|mp4|ts|png)(?:\\\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:/api/hop/|magsrv|tsyndicate|playhubconnect|pncloudfl|/ads/).*"
+      ]
+    },
+    {
+      "name": "PPP 播放链路",
+      "hosts": [
+        "ppp.porn",
+        "hokcap.ppp.porn",
+        "cdn1.ppp.porn"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|ts|mp4)(?:\\?.*)?",
+        ".*/stream/.*"
+      ],
+      "exclude": [
+        ".*(?:preview\\.mp4|_preview|vast\\.yomeno|googletagmanager|video-placeholder).*"
       ]
     }
   ],
@@ -969,6 +1022,94 @@
       "host": "player.yzzyvip-35.com",
       "header": {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+      }
+    },
+    {
+      "host": "rou.video",
+      "header": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "v.rn252.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "lacz71.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "fugg65.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "darq32.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "xajh79.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "hidx16.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "fucv65.xyz",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "bkcdn.net",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rou.video/"
+      }
+    },
+    {
+      "host": "ppp.porn",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://ppp.porn/"
+      }
+    },
+    {
+      "host": "hokcap.ppp.porn",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://ppp.porn/"
+      }
+    },
+    {
+      "host": "cdn1.ppp.porn",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://ppp.porn/"
       }
     }
   ]
