@@ -2,9 +2,29 @@
 // 每次播放重新获取签名地址；仅保留站内在线观看分组。
 import { Spider } from 'catvod';
 
-const ROOT = 'https://www.libvio.lat';
+// 2026-11-30 实测：旧域名 www.libvio.lat 已限速/不稳定；官方发布页给出的新域名
+// 会先返回 CDN 工作量证明页（__cdn_pow → __cdn_verified），通过后正常返回内容。
+// 新站点播放路径由 /play/<id>-n-n.html 改为 /w/<id>-n-n.html，且多为直链 mp4。
+const HOSTS = [
+  'https://www.libvio.to',
+  'https://libvio.host',
+  'https://libviobd.com',
+  'https://www.libviohd.com',
+  'https://www.libvio.lat'
+];
+let ROOT = HOSTS[0];
 const API = 'https://hd.ticktockwow.com/smartplay-cache/api/webvideo_ty.php';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// 站点只对类浏览器的请求下发验证页；缺少这些头会得到 44 字节纯文本 403。
+const HEADERS = {
+  'User-Agent': UA,
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+  'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+  'sec-ch-ua': '"Chromium";v="131", "Not_A Brand";v="24"',
+  'sec-ch-ua-mobile': '?0',
+  'sec-ch-ua-platform': '"Windows"',
+  'Upgrade-Insecure-Requests': '1'
+};
 const CLASSES = ['电影', '电视剧', '纪录片', '动漫', '综艺'].map((name, i) => ({ type_id: String(i + 1), type_name: name }));
 const DOWNLOAD = /下载|下載|网盘|網盤|云盘|雲盤|夸克|百度|磁力|迅雷|quark|kuake|baidu|ucpan|pikpak|ed2k|magnet|download/i;
 const text = v => String(v == null ? '' : v);
@@ -23,11 +43,71 @@ function abs(s) {
   const u = decode(s);
   return /^https?:\/\//i.test(u) ? u : /^\/\//.test(u) ? 'https:' + u : u.charAt(0) === '/' ? ROOT + u : '';
 }
+function hostOf(u) {
+  const m = /^(https?:\/\/[^/]+)/i.exec(text(u));
+  return m ? m[1] : '';
+}
+function isSite(u) { return HOSTS.indexOf(hostOf(u)) >= 0; }
+// 新站点用 /w/<id>-<n>-<n>.html 承载播放页，旧站点是 /play/…，两者都接受。
 function pageUrl(id, kind) {
   let s = text(id);
   if (/^\d+$/.test(s) && kind === 'detail') s = '/detail/' + s + '.html';
   const u = abs(s);
-  return new RegExp('^https://www\\.libvio\\.lat/' + kind + '/\\d+' + (kind === 'play' ? '-\\d+-\\d+' : '') + '\\.html$').test(u) ? u : '';
+  if (!isSite(u)) return '';
+  const tail = kind === 'detail'
+    ? /\/detail\/\d+\.html$/.test(u)
+    : /\/w\/\d+-\d+-\d+\.html$/.test(u) || /\/play\/\d+-\d+-\d+\.html$/.test(u);
+  return tail ? u : '';
+}
+/* CDN 工作量证明：找 nonce 使 sha256(SIG+nonce) 以 DIFF 开头，然后写入 __cdn_pow。 */
+function sha256hex(msg) {
+  const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  let H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const b = [];
+  for (let i = 0; i < msg.length; i++) b.push(msg.charCodeAt(i) & 255);
+  const bits = b.length * 8;
+  b.push(128);
+  while (b.length % 64 !== 56) b.push(0);
+  for (let i = 7; i >= 0; i--) b.push(i < 4 ? (bits >>> (i * 8)) & 255 : 0);
+  const w = new Array(64);
+  for (let off = 0; off < b.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = (b[off+i*4] << 24) | (b[off+i*4+1] << 16) | (b[off+i*4+2] << 8) | b[off+i*4+3];
+    for (let i = 16; i < 64; i++) {
+      const a1 = w[i-15], b1 = w[i-2];
+      const s0 = ((a1 >>> 7) | (a1 << 25)) ^ ((a1 >>> 18) | (a1 << 14)) ^ (a1 >>> 3);
+      const s1 = ((b1 >>> 17) | (b1 << 15)) ^ ((b1 >>> 19) | (b1 << 13)) ^ (b1 >>> 10);
+      w[i] = (w[i-16] + s0 + w[i-7] + s1) | 0;
+    }
+    let [a,bb,c,d,e,f,g,h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i] + w[i]) | 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const mj = (a & bb) ^ (a & c) ^ (bb & c);
+      const t2 = (S0 + mj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+    }
+    H = [ (H[0]+a)|0, (H[1]+bb)|0, (H[2]+c)|0, (H[3]+d)|0, (H[4]+e)|0, (H[5]+f)|0, (H[6]+g)|0, (H[7]+h)|0 ];
+  }
+  return H.map(v => ('00000000' + ((v >>> 0).toString(16))).slice(-8)).join('');
+}
+function powParams(html) {
+  const m = /var\s+TS\s*=\s*"(\d+)"\s*,\s*SIG\s*=\s*"([0-9a-f]+)"\s*,\s*DIFF\s*=\s*"([0-9a-f]+)"\s*,\s*MODE\s*=\s*"(\w+)"/.exec(text(html));
+  return m ? { ts: m[1], sig: m[2], diff: m[3], mode: m[4] } : null;
+}
+function solvePow(p) {
+  const started = Date.now();
+  for (let i = 0; i < 600000; i++) {
+    if (sha256hex(p.sig + i).indexOf(p.diff) === 0) return { nonce: i, ms: Date.now() - started };
+    if ((i & 8191) === 8191 && Date.now() - started > 12000) break;
+  }
+  return null;
+}
+function isChallenge(html, code) {
+  const s = text(html);
+  if (powParams(s)) return true;
+  return Number(code) === 403 && /browser verification required|正在验证您的浏览器|__cdn_pow/i.test(s);
 }
 function media(u) {
   return (/^https?:\/\/[^\s]+\.(?:m3u8|mp4|mpd|flv)(?:[?#][^\s]*)?$/i.test(text(u)) || /^https?:\/\/[^/]+\/nby\/m3u8\/getM3u8(?:\?|$)/i.test(text(u))) && !/pan\.(?:quark|baidu)|drive\.uc|magnet:|pikpak/i.test(u);
@@ -131,14 +211,61 @@ function decryptUrl(value, timestamp) {
 }
 
 export default class Libvio extends Spider {
-  async request(url, opts = {}) {
-    const headers=Object.assign({'User-Agent':UA,Referer:ROOT+'/'},opts.headers||{});
-    const r=await this.net.req(url,Object.assign({timeout:20000,callTimeout:25000,redirect:0},opts,{headers}));
-    const code=Number(r && r.code)||0;
-    if(code<200 || code>=300) throw new Error('HTTP '+code+'：'+url.split('?')[0]);
-    const body=text(r.content);
-    if(!body) throw new Error('响应为空');
-    return body;
+  /* 单次带 Cookie 的抓取；cookie:true 让宿主自动保存 __cdn_verified（HttpOnly）。 */
+  async fetchOnce(url, opts) {
+    const o = opts || {};
+    const headers = Object.assign({}, HEADERS, { Referer: hostOf(url) + '/' }, o.headers || {});
+    const settings = { headers: headers, cookie: true, redirect: 1, timeout: 20000, callTimeout: 25000 };
+    if (o.method) settings.method = o.method;
+    if (o.body) settings.body = o.body;
+    const r = await this.net.req(url, settings);
+    return { code: Number(r && r.code) || 0, body: text(r && r.content), error: text(r && r.error) };
+  }
+  /* 遇到 CDN 工作量证明页时求解并写入 __cdn_pow，再用同一地址重试。 */
+  async passChallenge(res, url) {
+    const p = powParams(res.body);
+    if (!p) return null;
+    const solved = solvePow(p);
+    if (!solved) throw new Error('验证计算超时，请重试');
+    const cookie = '__cdn_pow=' + p.ts + '_' + p.mode + '_' + solved.nonce + '_' + p.sig + '; Path=/; Max-Age=600; Secure';
+    try { this.net.setCookie(hostOf(url) + '/', cookie); } catch (e) { }
+    const again = await this.fetchOnce(url);
+    if (isChallenge(again.body, again.code)) throw new Error('浏览器验证未通过（HTTP ' + again.code + '）');
+    if (again.code < 200 || again.code >= 300 || !again.body) throw new Error('验证后仍失败（HTTP ' + again.code + '）');
+    this.powNote = '验证通过 ' + solved.ms + 'ms';
+    return again;
+  }
+  async request(url, opts) {
+    const target = abs(url);
+    if (!target) throw new Error('无效地址');
+    if (!isSite(target)) {
+      const r = await this.fetchOnce(target, opts);
+      if (r.code < 200 || r.code >= 300 || !r.body) throw new Error('HTTP ' + r.code + '：' + target.split('?')[0]);
+      return r.body;
+    }
+    const path = target.slice(hostOf(target).length);
+    const order = [ROOT].concat(HOSTS.filter(h => h !== ROOT));
+    const failures = [];
+    for (const host of order) {
+      const candidate = host + path;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let r;
+        try { r = await this.fetchOnce(candidate); }
+        catch (e) { failures.push(host + ' 连接失败'); continue; }
+        if (isChallenge(r.body, r.code)) {
+          try { r = await this.passChallenge(r, candidate); }
+          catch (e) { failures.push(host + ' ' + text(e && e.message || e)); r = null; }
+          if (!r) continue;
+        }
+        if (!r || r.code < 200 || r.code >= 300 || !r.body) {
+          failures.push(host + ' HTTP ' + (r ? r.code : 0) + (r && r.error ? ' ' + r.error : ''));
+          continue;
+        }
+        ROOT = host;
+        return r.body;
+      }
+    }
+    throw new Error('无法访问站点：' + failures.slice(0, 4).join('；'));
   }
   homeContent() { return {class:CLASSES}; }
   async homeVideoContent() {
@@ -202,7 +329,8 @@ export default class Libvio extends Spider {
       let a;
       while((a=links.exec(m[3]))) {
         const u=pageUrl(attr(a[1],'href'),'play');
-        if(!u || seen[u] || (vid && u.indexOf('/play/'+vid[1]+'-')<0)) continue;
+        // 新站点播放页在 /w/<id>-…，旧站点在 /play/<id>-…，都要求属同一影片。
+        if(!u || seen[u] || (vid && !new RegExp('/(?:w|play)/'+vid[1]+'-').test(u))) continue;
         const label=clean(a[2]).replace(/[$#]/g,' ')||String(episodes.length+1);
         if(DOWNLOAD.test(label)) continue;
         seen[u]=true;episodes.push(label+'$'+u);
@@ -269,7 +397,7 @@ export default class Libvio extends Spider {
       choices=choices.filter(q=>media(q.url));
       if(!choices.length) throw new Error('没有可用的在线媒体地址');
       const url=choices[0].url;
-      const result={parse:0,url,header:{'User-Agent':UA},subs};
+      const result={parse:0,url,header:{'User-Agent':UA,'Referer':hostOf(page)+'/'},subs};
       if(/\.mp4(?:[?#]|$)/i.test(url)) result.format='video/mp4';
       if(choices.length>1) result.url={values:choices.map(q=>({n:q.name,v:q.url})),position:0};
       if(/\.m3u8(?:[?#]|$)|\/m3u8\/getM3u8(?:\?|$)/i.test(url)) result.format='application/x-mpegURL';
