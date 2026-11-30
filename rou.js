@@ -1,4 +1,6 @@
-// FongMi / CatVod QuickJS — 肉視頻 (rou.video) 适配 V1
+// FongMi / CatVod QuickJS — 肉視頻 网络容错修复 V2
+// 2026-11-19：限时重试、官方备用入口、官方清单/分片代理；未关闭证书校验。
+// 下方2026-11-18的站点结构记录为原脚本内容，不代表本次对所有历史媒体的验证。
 // 适配: FongMi 影视 5.8.7 (Android) + QuickJS
 //
 // 2026-11-18 实测结论（全部来自真实请求，浏览器 + HTTP/2）：
@@ -27,9 +29,11 @@
 import { Spider } from 'catvod';
 
 const ROOT = 'https://rou.video';
+// 官方地址发布页 https://rou.pub/dizhi 列出的备用入口。
+const FALLBACK_ROOT = 'https://rouvb2.xyz';
 const DEFAULT_UA = 'Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
-const LOCAL = { port: 0, siteKey: '', base: '' };
+const LOCAL = { port: 0, siteKey: '', base: '', origin: ROOT, networkNote: '' };
 
 const CLASSES = [
   { type_id: 'v', type_name: '全部最新' },
@@ -67,9 +71,14 @@ function attr(tag, name) {
 function abs(url, base) {
   const u = str(url).trim().replace(/&amp;/g, '&');
   if (!u) return '';
-  if (/^https?:\/\//i.test(u)) return u;
-  if (u.charAt(0) === '/') return ROOT + u;
-  return str(base).replace(/[^/]*$/, '') + u;
+  try { const p = new URL(u, base || ROOT + '/'); return /^https?:$/.test(p.protocol) ? p.href : ''; }
+  catch (e) { return ''; }
+}
+function responseHeader(headers, name) {
+  for (const key of Object.keys(headers || {})) {
+    if (key.toLowerCase() === name.toLowerCase()) return Array.isArray(headers[key]) ? str(headers[key][0]) : str(headers[key]);
+  }
+  return '';
 }
 
 function posPage(p) { const n = Number(p); return n > 0 && n < 100000 ? Math.floor(n) : 1; }
@@ -278,25 +287,61 @@ export default class RouVideo extends Spider {
 
   async req(url, opt) {
     const o = opt || {};
-    const headers = {
-      'User-Agent': this.getUA(),
-      'Accept': o.json ? 'application/json, text/plain, */*' : ACCEPT_HTML,
-      'Accept-Language': 'zh-CN,zh;q=0.9',
-      'Referer': o.referer || (ROOT + '/')
-    };
-    const params = { headers: headers, timeout: o.timeout || 15000, callTimeout: o.callTimeout || 20000 };
-    if (o.buffer) params.buffer = 3;
-    try {
-      const r = await this.net.req(url, params);
-      if (r && r.error) return { ok: false, error: str(r.error).slice(0, 120) };
-      const code = Number(r && r.code) || 0;
-      const body = o.buffer ? toU8(r && r.content) : str(r && r.content);
-      const size = o.buffer ? body.length : body.length;
-      if (code >= 200 && code < 300 && size) return { ok: true, code: code, body: body, headers: (r && r.headers) || {} };
-      return { ok: false, code: code, error: 'HTTP ' + code + (size ? '' : ' 空内容') };
-    } catch (e) {
-      return { ok: false, error: str(e && (e.message || e)).slice(0, 120) };
+    const original = abs(url, ROOT + '/');
+    if (!original) return { ok: false, error: '无效请求地址' };
+    const parsed = new URL(original);
+    const official = parsed.origin === ROOT || parsed.origin === FALLBACK_ROOT;
+    const root = parsed.origin === ROOT && !o.fixedRoot ? LOCAL.origin : parsed.origin;
+    const primary = official ? root + parsed.pathname + parsed.search : original;
+    const candidates = o.fixedRoot ? [original] : [primary, primary];
+    if (official && !o.fixedRoot) {
+      const backup = (root === ROOT ? FALLBACK_ROOT : ROOT) + parsed.pathname + parsed.search;
+      if (o.buffer) candidates[1] = backup; // 媒体请求尽早切换，避免重试耗尽总时限。
+      else candidates.push(backup);
     }
+    const budget = Math.min(Number(o.callTimeout) || (o.buffer ? 20000 : 24000), 25000);
+    const deadline = Date.now() + budget;
+    const failures = [];
+    let lastCode = 0;
+    for (let attempt = 0; attempt < candidates.length; attempt++) {
+      let target = candidates[attempt];
+      const attemptDeadline = Math.min(deadline, Date.now() + (o.buffer ? 13000 : 7500));
+      const visited = {};
+      let retryable = true;
+      try {
+        for (let hop = 0; hop < 6; hop++) {
+          const left = attemptDeadline - Date.now();
+          if (left <= 0) throw Error('请求超时');
+          if (visited[target]) throw Error('重定向循环');
+          visited[target] = true;
+          const headers = { 'User-Agent': this.getUA(), 'Accept': o.buffer ? '*/*' : (o.json ? 'application/json, text/plain, */*' : ACCEPT_HTML), 'Accept-Language': 'zh-CN,zh;q=0.9', 'Referer': o.referer || ROOT + '/' };
+          const options = { headers: headers, redirect: 0, timeout: Math.min(Number(o.timeout) || 12000, left), callTimeout: left };
+          if (o.buffer) options.buffer = 3;
+          const r = await this.net.req(target, options);
+          if (!r || r.error) throw Error(str(r && r.error || '无响应').slice(0, 120));
+          const code = Number(r.code) || 0;
+          lastCode = code;
+          if ([301, 302, 303, 307, 308].indexOf(code) >= 0) {
+            const next = abs(responseHeader(r.headers, 'location'), target);
+            if (!next) throw Error('重定向地址无效');
+            target = next;
+            continue;
+          }
+          const body = o.buffer ? toU8(r.content) : str(r.content);
+          if (code >= 200 && code < 300 && body.length) {
+            if (official) LOCAL.origin = new URL(candidates[attempt]).origin;
+            LOCAL.networkNote = (official && LOCAL.origin === FALLBACK_ROOT ? '官方备用入口' : '主入口/媒体') + '；本次尝试 ' + (attempt + 1);
+            return { ok: true, code: code, body: body, headers: r.headers || {}, url: target };
+          }
+          retryable = code === 0 || code === 408 || code >= 500 || (code >= 200 && code < 300 && !body.length);
+          throw Error('HTTP ' + code + (body.length ? '' : ' 空内容'));
+        }
+      } catch (e) {
+        failures.push(str(e && (e.message || e)).slice(0, 100));
+      }
+      if (!retryable || Date.now() >= deadline) break;
+    }
+    return { ok: false, code: lastCode, error: failures.length ? failures.join('；').slice(0, 280) : '请求超时或重定向过多' };
   }
 
   /* ---------------- 代理通道（同 javrate：/proxy?do=js） ---------------- */
@@ -337,38 +382,21 @@ export default class RouVideo extends Spider {
     if (m) LOCAL.base = m[1];
   }
 
-  // 分片代理地址：优先用已记住的 base，其次 manualProxyUrl
+  // 每一个分片都由官方入口注入当前源标识，不能手工漏掉siteKey。
   segProxyUrl(segUrl) {
-    if (LOCAL.base) {
-      let u = LOCAL.base + '?do=js&e=seg.ts';
-      if (LOCAL.siteKey) u += '&siteKey=' + encodeURIComponent(LOCAL.siteKey);
-      u += '&act=seg&u=' + encodeURIComponent(str(segUrl));
-      return u;
-    }
-    return this.manualProxyUrl(LOCAL.port || 9978, LOCAL.siteKey, { act: 'seg', u: segUrl });
+    return this.proxyUrl({ act: 'seg', u: str(segUrl), e: 'seg.ts' });
   }
 
   async buildProxyUrl(params) {
     try {
-      if (typeof this.proxyUrl === 'function') {
-        const u = this.proxyUrl(params);
-        if (u) { this.rememberBase(u); if (!LOCAL.port) { const pm = /:(\d+)\//.exec(str(u)); if (pm) LOCAL.port = Number(pm[1]) || 0; } return this.withExt(u, params && params.act); }
-      }
-    } catch (e) { }
-    const port = await this.detectPort();
-    if (!port) return '';
-    const keys = LOCAL.siteKey ? [LOCAL.siteKey] : ['rou_v1', 'rou', ''];
-    for (let i = 0; i < keys.length; i++) {
-      const u = this.manualProxyUrl(port, keys[i], params);
-      const r = await this.net.req(u, { headers: { 'User-Agent': this.getUA() }, timeout: 12000, callTimeout: 16000 }).catch(() => null);
-      const code = Number(r && r.code) || 0;
-      if (code >= 200 && code < 300 && /^\s*#EXTM3U/i.test(str(r && r.content))) {
-        LOCAL.siteKey = keys[i];
-        this.rememberBase(u);
-        return u;
-      }
-    }
-    return '';
+      const p = Object.assign({}, params, { e: str(params && params.act) === 'seg' ? 'seg.ts' : 'playlist.m3u8' });
+      const url = this.proxyUrl(p);
+      const parsed = new URL(url);
+      LOCAL.port = Number(parsed.port) || 0;
+      LOCAL.siteKey = parsed.searchParams.get('siteKey') || str(this.siteKey);
+      this.rememberBase(url);
+      return url;
+    } catch (e) { return ''; }
   }
 
   /* ---------------- 列表 ---------------- */
@@ -513,7 +541,7 @@ export default class RouVideo extends Spider {
     for (let i = 0; i < requested.length; i++) {
       const raw = str(requested[i]);
       if (/^diag:/.test(raw)) {
-        out.push({ vod_id: raw, vod_name: '肉視頻 診斷', vod_content: this.lastError || '暫無', vod_play_from: '', vod_play_url: '' });
+        out.push({ vod_id: raw, vod_name: '肉視頻 診斷', vod_content: '当前入口：' + LOCAL.origin + '\n网络：' + (LOCAL.networkNote || '尚无成功记录') + '\n最近错误：' + (this.lastError || '无') + '\n最近分片：' + (this.lastSeg || '尚无'), vod_play_from: '', vod_play_url: '' });
         continue;
       }
       // 两种入口：影片 /v/<id>、剧集 /s/<sid>（劇集庫列表给的是后者）
@@ -614,7 +642,7 @@ export default class RouVideo extends Spider {
         const line = lines[i];
         const t = line.trim();
         if (!t || t.charAt(0) === '#') { outLines.push(line); continue; }
-        const segUrl = abs(t, ROOT + '/');
+        const segUrl = abs(t, r.url || target);
         const proxySeg = this.segProxyUrl(segUrl);
         outLines.push(proxySeg);
       }
