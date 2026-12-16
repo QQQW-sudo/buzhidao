@@ -22,11 +22,13 @@
 //     https://rental168.streamcdn.net/fmp4/<storage_base>/map/<file>?access_token=...
 //     这条路径当前 404；实测同 host 的 https://rental168.streamcdn.net/hls/<file>?access_token=...
 //     才返回真实 fMP4（init=video/mp4，分片=video/mp4，360/720/1080 三档均 200）。
-//     因此播放列表必须重写路径 → 走本地代理（同 javrate/rou 的 /proxy?do=js 通道）：
-//       playerContent → act=pl 取变体清单 → 把 /fmp4/.../map/<file> 改成 /hls/<file>
-//       （同时给 /generate?... 的分段补上 access_token），返回改写后的 m3u8。
-//  7) QuickJS 没有 WebCrypto：SHA-256 用下面自带纯 JS 实现（UTf-8 编码 + 32 位运算）。
-//  8) 字幕仍走 subtitlecat，按详情里的 dvd_id 查，查不到不影响播放。
+//     因此播放列表必须重写路径 → /fmp4/.../map/<file> 改成 CDN 的 /hls/<file>。
+//  7) 播放列表不走本地代理：FongMi 5.9.3 的 OkProxySelector 对 127.0.0.1 会回落到系统
+//     ProxySelector，手机开了系统 HTTP 代理时本地代理地址会被送进代理 → 连接超时。
+//     所以 playerContent 里自己取变体清单、改写好分片地址，再 base64 成
+//     data:application/vnd.apple.mpegurl;base64,... 交给 ExoPlayer（支持 data scheme）。
+//  8) QuickJS 没有 WebCrypto：SHA-256 用下面自带纯 JS 实现（UTF-8 编码 + 32 位运算）。
+//  9) 字幕仍走 subtitlecat，按详情里的 dvd_id 查，查不到不影响播放。
 import { Spider } from 'catvod';
 
 /* ---- subtitlecat 外挂中文字幕（按番号匹配，查不到就跳过，绝不影响播放）---- */
@@ -112,7 +114,6 @@ const CLASSES = [
 ];
 
 /* 本地代理状态（同 javrate / rou） */
-const LOCAL = { port: 0, siteKey: 'av01_v1', base: '' };
 
 const str = (x) => (x == null ? '' : String(x));
 
@@ -340,6 +341,46 @@ function mediaUrl(raw, base, token) {
   return host + path + (query ? '?' + query : '');
 }
 
+function base64(bytes) {
+  const B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b1 = bytes[i], b2 = bytes[i + 1], b3 = bytes[i + 2];
+    out += B.charAt(b1 >> 2);
+    out += B.charAt(((b1 & 3) << 4) | ((b2 === undefined ? 0 : b2) >> 4));
+    out += b2 === undefined ? '=' : B.charAt(((b2 & 15) << 2) | ((b3 === undefined ? 0 : b3) >> 6));
+    out += b3 === undefined ? '=' : B.charAt(b3 & 63);
+  }
+  return out;
+}
+
+function dataPlaylist(text) {
+  return 'data:application/vnd.apple.mpegurl;base64,' + base64(utf8(text));
+}
+
+// 把变体清单里每个媒体地址改成最终可请求地址（返回 #EXTM3U 文本）
+function rewritePlaylist(text, base, token) {
+  const lines = str(text).split(/\r?\n/);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const t = line.trim();
+    if (!t) { out.push(line); continue; }
+    if (t.charAt(0) === '#') {
+      if (/^#EXT-X-(?:MAP|KEY|MEDIA|I-FRAME-STREAM-INF)/i.test(t) && t.indexOf('URI="') >= 0) {
+        out.push(t.replace(/URI="([^"]+)"/g, function (all, uri) {
+          return 'URI="' + mediaUrl(uri, base, token) + '"';
+        }));
+      } else {
+        out.push(line);
+      }
+      continue;
+    }
+    out.push(mediaUrl(t, base, token));
+  }
+  return out.join('\n');
+}
+
 function parseMaster(text, vid) {
   const lines = str(text).split(/\r?\n/);
   const out = [];
@@ -392,6 +433,7 @@ export default class AV01 extends Spider {
     } catch (e) { }
     return DEFAULT_UA;
   }
+
 
   /* -------- 站点下发的地理/鉴权信息（IP 绑定） -------- */
   async getGeo(force) {
@@ -584,118 +626,6 @@ export default class AV01 extends Spider {
     return { list: list };
   }
 
-  /* ---------------- 本地代理通道（同 javrate / rou：/proxy?do=js） ---------------- */
-  async detectPort() {
-    if (LOCAL.port) return LOCAL.port;
-    const ua = this.getUA();
-    for (let p = 9978; p <= 9990; p++) {
-      try {
-        const r = await this.net.req('http://127.0.0.1:' + p + '/device', { headers: { 'User-Agent': ua }, timeout: 1200, callTimeout: 1600 });
-        const code = Number(r && r.code) || 0;
-        if (code === 200 && str(r && r.content).indexOf('uuid') >= 0) { LOCAL.port = p; return p; }
-      } catch (e) { }
-    }
-    return 0;
-  }
-
-  withExt(u, act) {
-    const s = str(u);
-    if (/\.(?:m3u8|ts|mp4)(?:\?|$)/i.test(s)) return s;
-    return s + (s.indexOf('?') >= 0 ? '&' : '?') + 'e=' + (act === 'seg' ? 'seg.ts' : 'playlist.m3u8');
-  }
-
-  manualProxyUrl(port, siteKey, params) {
-    let url = 'http://127.0.0.1:' + port + '/proxy?do=js&e=playlist.m3u8';
-    if (siteKey) url += '&siteKey=' + encodeURIComponent(siteKey);
-    const keys = Object.keys(params || {});
-    for (let i = 0; i < keys.length; i++) {
-      url += '&' + encodeURIComponent(keys[i]) + '=' + encodeURIComponent(str(params[keys[i]]));
-    }
-    return url;
-  }
-
-  // 从代理地址里抽出 base（scheme://host:port/proxy），后续变体统一用它
-  rememberBase(u) {
-    const m = /^(https?:\/\/[^/]+\/proxy)/i.exec(str(u));
-    if (m) LOCAL.base = m[1];
-  }
-
-  plProxyUrl(plUrl, vid) {
-    let u = (LOCAL.base || ('http://127.0.0.1:' + (LOCAL.port || 9978) + '/proxy')) + '?do=js&e=playlist.m3u8';
-    if (LOCAL.siteKey) u += '&siteKey=' + encodeURIComponent(LOCAL.siteKey);
-    u += '&act=pl&u=' + encodeURIComponent(str(plUrl));
-    if (vid) u += '&vid=' + encodeURIComponent(str(vid));
-    return u;
-  }
-
-  async buildProxyUrl(params) {
-    try {
-      if (typeof this.proxyUrl === 'function') {
-        const u = this.proxyUrl(params);
-        if (u) { this.rememberBase(u); return this.withExt(u, params && params.act); }
-      }
-    } catch (e) { }
-    const port = await this.detectPort();
-    if (!port) return '';
-    const keys = [LOCAL.siteKey || 'av01_v1', 'av01', ''];
-    for (let i = 0; i < keys.length; i++) {
-      const u = this.manualProxyUrl(port, keys[i], params);
-      const r = await this.net.req(u, { headers: { 'User-Agent': this.getUA() }, timeout: 12000, callTimeout: 16000 }).catch(() => null);
-      const code = Number(r && r.code) || 0;
-      if (code >= 200 && code < 300 && /^\s*#EXTM3U/i.test(str(r && r.content))) {
-        LOCAL.siteKey = keys[i];
-        this.rememberBase(u);
-        return u;
-      }
-    }
-    return '';
-  }
-
-  // 取变体清单 → 重写分片/初始化段 URL → 返回 m3u8 文本
-  async proxy(params) {
-    const p = params || {};
-    if (str(p.act) !== 'pl') return [404, 'text/plain', 'unknown act'];
-    const target = str(p.u);
-    if (!target) return [404, 'text/plain', 'missing url'];
-    const vid = str(p.vid);
-    const page = vid ? videoUrl(vid) : (ROOT + '/');
-    const headers = { 'User-Agent': this.getUA(), 'Referer': page, 'Origin': ROOT, 'Accept': '*/*' };
-    let r;
-    try {
-      r = await this.net.req(target, { headers: headers, timeout: 20000, callTimeout: 26000 });
-    } catch (e) {
-      return [502, 'text/plain', 'playlist fetch failed: ' + str(e && e.message).slice(0, 80)];
-    }
-    if (r && r.error) return [502, 'text/plain', 'playlist fetch error: ' + str(r.error).slice(0, 80)];
-    const code = Number(r && r.code) || 0;
-    const text = str(r && r.content);
-    if (code < 200 || code >= 300 || !/^\s*#EXTM3U/i.test(text)) {
-      return [502, 'text/plain', 'playlist HTTP ' + code + ' len ' + text.length];
-    }
-    const token = qval(target, 'access_token');
-    const lines = text.split(/\r?\n/);
-    const out = [];
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const t = line.trim();
-      if (!t) { out.push(line); continue; }
-      if (t.charAt(0) === '#') {
-        if (/^#EXT-X-(?:MAP|KEY|MEDIA|I-FRAME-STREAM-INF)/i.test(t) && t.indexOf('URI="') >= 0) {
-          out.push(t.replace(/URI="([^"]+)"/g, function (all, uri) {
-            return 'URI="' + mediaUrl(uri, target, token) + '"';
-          }));
-        } else {
-          out.push(line);
-        }
-        continue;
-      }
-      out.push(mediaUrl(t, target, token));
-    }
-    return [200, 'application/vnd.apple.mpegurl', out.join('\n'), {
-      'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'
-    }];
-  }
-
   /* -------- 播放 -------- */
   async playerContent(flag, id) {
     const vid = idOf(isVideo(id) ? id : videoUrl(str(id)));
@@ -703,8 +633,6 @@ export default class AV01 extends Spider {
     const ua = this.getUA();
     const pageUrl = videoUrl(vid);
     const header = { 'User-Agent': ua, 'Referer': pageUrl, 'Origin': ROOT };
-
-    // 详情：既拿字幕番号，也拿新播放字段 storage_base / hls_layout
     let meta = null;
     try {
       const mr = await this.api('/api/v1/videos/' + vid, { referer: pageUrl });
@@ -759,17 +687,22 @@ export default class AV01 extends Spider {
     }
 
     variants.sort(function (a, b) { return (b.h || 0) - (a.h || 0); });
-    const values = [];
+    // 三档清单并发取（串行在模拟器上要 22s，接近宿主 30s CallTimeout）
+    const self = this;
+    const jobs = [];
     for (let i = 0; i < variants.length; i++) {
-      const vurl = addQ(variants[i].v, 'access_token', token);
-      let pu = '';
-      if (!LOCAL.base) pu = await this.buildProxyUrl({ act: 'pl', u: vurl, vid: vid });
-      else pu = this.plProxyUrl(vurl, vid);
-      if (!pu) continue;
-      values.push({ n: variants[i].n || '线路', v: pu });
+      jobs.push((async function (item) {
+        const vurl = addQ(item.v, 'access_token', token);
+        const vr = await self.fetchText(vurl, { 'User-Agent': ua, 'Referer': pageUrl, 'Origin': ROOT, 'Accept': '*/*' }, 7000, 9000);
+        if (!vr.ok || !/^\s*#EXTM3U/i.test(vr.text)) return null;
+        return { n: item.n || '线路', v: dataPlaylist(rewritePlaylist(vr.text, vurl, token)) };
+      })(variants[i]));
     }
+    const done = await Promise.all(jobs);
+    const values = [];
+    for (let i = 0; i < done.length; i++) if (done[i]) values.push(done[i]);
     if (!values.length) {
-      return { parse: 1, url: pageUrl, header: header, msg: '本地代理不可用（无法改写播放列表），已改用网页嗅探' };
+      return { parse: 1, url: pageUrl, header: header, msg: '变体播放列表都取不到，已改用网页嗅探' };
     }
     if (values.length > 1) {
       return { parse: 0, url: { values: values, position: 0 }, header: header, subs: subs, format: 'application/x-mpegURL' };
