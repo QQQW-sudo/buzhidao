@@ -110,7 +110,8 @@ const LIMIT = 20;
 
 const CLASSES = [
   { type_id: 'latest', type_name: '最新' },
-  { type_id: 'hottest', type_name: '热门' }
+  { type_id: 'hottest', type_name: '热门' },
+  { type_id: 'tools', type_name: '诊断' }
 ];
 
 /* 本地代理状态（同 javrate / rou） */
@@ -421,9 +422,110 @@ export default class AV01 extends Spider {
     return { list: (r && r.list) || [] };
   }
 
-  action(action) {
-    if (str(action) === 'verify') return { web: { url: ROOT + '/' + LANG, mode: 'view' } };
+  cookieOf(url) {
+    // 仅对 AV01 主站取/发 Cookie，绝不把验证 Cookie 发给 rental CDN 或第三方。
+    if (String(url || '').indexOf(ROOT) !== 0) return '';
+    let live = '';
+    try { live = str(this.net.getCookie(ROOT + '/')); } catch (e) { }
+    if (/[\r\n]/.test(live)) live = '';
+    if (live) return live;
+    try {
+      const saved = str(this.local.get('cf', ''));
+      if (/^cf_clearance=[^;\r\n]+$/.test(saved)) return saved;
+    } catch (e) { }
+    return '';
+  }
+
+  saveCookie(value) {
+    const v = str(value).replace(/^cookie\s*:\s*/i, '').trim();
+    if (/[\r\n]/.test(v)) return false;
+    const m = /(?:^|;\s*)(cf_clearance=[^;\s]+)/.exec(v);
+    if (!m) return false;
+    let saved = false;
+    try { saved = this.net.setCookie(ROOT + '/', m[1] + '; Path=/; Secure') === true; } catch (e) { }
+    try { this.local.set('cf', m[1]); saved = true; } catch (e) { }
+    return saved;
+  }
+
+  async action(action) {
+    const cmd = str(action);
+    if (cmd === 'verify') return { web: { url: ROOT + '/' + LANG, cookie: [{ keys: ['cf_clearance'] }] }, msg: '在 App 内完成验证后返回，刷新 AV01 列表再播放' };
+    if (cmd === 'cookie') {
+      try {
+        const ret = await this.dialog({
+          title: 'AV01 验证 Cookie',
+          message: '优先使用「打开站点验证」。手动值仅保存在本机；Cookie 可能与网络出口和 User-Agent 绑定。',
+          inputs: [{ name: 'cf', label: 'cf_clearance=…', type: 'text', required: true }],
+          buttons: [{ id: 'save', label: '保存' }, { id: 'cancel', label: '取消', validate: [] }]
+        });
+        const ok = !!(ret && ret.button === 'save' && ret.values && this.saveCookie(ret.values.cf));
+        return { msg: ok ? 'Cookie 已保存，请刷新 AV01 列表后重试' : '未保存：已取消或格式不正确' };
+      } catch (e) { return { msg: '当前宿主不支持 Cookie 表单，请用「打开站点验证」' }; }
+    }
+    if (cmd === 'diagnostic') {
+      const message = this.lastError || '尚无错误记录。请先刷新 AV01 列表；完成站点验证后再重试播放。';
+      try { await this.dialog({ title: 'AV01 接口诊断', message: message, copyable: true }); } catch (e) { }
+      return { msg: message };
+    }
     return { msg: '未知操作' };
+  }
+
+  toolCards() {
+    return [
+      ['verify', '打开站点验证', '在 App 内完成人机验证后返回刷新'],
+      ['cookie', '手动保存验证 Cookie', '仅同设备、同网络、同 User-Agent 有效'],
+      ['diagnostic', '查看接口诊断', '显示错误详情，不显示 Cookie']
+    ].map((v) => ({ vod_id: 'diag:' + v[0], vod_name: v[1], vod_remarks: v[2], action: v[0], style: { type: 'list' } }));
+  }
+
+  async api(path, opts) {
+    const o = opts || {};
+    const url = (o.base || ROOT) + path;
+    const r = await this.apiRequest(url, o);
+    return r;
+  }
+
+  async apiRequest(url, opts) {
+    const o = opts || {};
+    const ua = this.getUA();
+    const headers = {
+      'User-Agent': ua,
+      'Accept': 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      'Referer': o.referer || (ROOT + '/' + LANG),
+      'Origin': ROOT
+    };
+    if (o.body) headers['Content-Type'] = 'application/json';
+    const ck = this.cookieOf(url);
+    if (ck) headers.Cookie = ck;
+    let last = '未知错误';
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await this.net.req(url, {
+          headers: headers, cookie: true,
+          body: o.body ? JSON.stringify(o.body) : undefined,
+          method: o.method || (o.body ? 'POST' : 'GET'),
+          timeout: o.timeout || 12000, callTimeout: o.callTimeout || 18000
+        });
+        if (r && r.error) {
+          last = '网络错误：' + str(r.error).slice(0, 120);
+          continue;
+        }
+        const code = Number(r && r.code) || 0;
+        const body = str(r && r.content);
+        if (code >= 200 && code < 300 && body) {
+          try { return { ok: true, data: JSON.parse(body), code: code }; }
+          catch (e) { return { ok: false, error: 'JSON 解析失败：' + body.slice(0, 120), code: code }; }
+        }
+        const shortBody = body.replace(/\s+/g, ' ').slice(0, 160);
+        last = 'HTTP ' + code + (shortBody ? '：' + shortBody : '（空响应）');
+        if (code === 404 || code === 403) break;
+      } catch (e) {
+        last = str(e && (e.message || e)).slice(0, 120);
+      }
+      await sleep(400);
+    }
+    return { ok: false, error: last };
   }
 
   getUA() {
@@ -443,6 +545,7 @@ export default class AV01 extends Spider {
     try {
       const r = await this.net.req('https://files.iw01.xyz/edge/geo.js?json', {
         headers: { 'User-Agent': ua, 'Referer': ROOT + '/', 'Accept': 'application/json' },
+        cookie: true,
         timeout: 10000, callTimeout: 14000
       });
       const code = Number(r && r.code) || 0;
@@ -455,45 +558,7 @@ export default class AV01 extends Spider {
         }
       }
     } catch (e) { }
-    return GEO.data;
-  }
-
-  /* -------- API 请求：带重试（该站会掐掉过快的连接） -------- */
-  async api(path, opts) {
-    const ua = this.getUA();
-    const o = opts || {};
-    const headers = {
-      'User-Agent': ua,
-      'Accept': 'application/json, text/plain, */*',
-      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-      'Referer': o.referer || (ROOT + '/' + LANG),
-      'Origin': ROOT
-    };
-    if (o.body) headers['Content-Type'] = 'application/json';
-    const url = (o.base || ROOT) + path;
-    let last = '未知错误';
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await this.net.req(url, {
-          headers: headers,
-          body: o.body ? JSON.stringify(o.body) : undefined,
-          method: o.method || (o.body ? 'POST' : 'GET'),
-          timeout: o.timeout || 12000, callTimeout: o.callTimeout || 18000
-        });
-        const code = Number(r && r.code) || 0;
-        const body = str(r && r.content);
-        if (code >= 200 && code < 300 && body) {
-          try { return { ok: true, data: JSON.parse(body) }; } catch (e) { return { ok: false, error: 'JSON 解析失败' }; }
-        }
-        last = 'HTTP ' + code;
-        if (code === 404) break;
-      } catch (e) {
-        last = str(e && (e.message || e)).slice(0, 80);
-      }
-      // 间隔重试：站点对连续请求敏感
-      await sleep(400);
-    }
-    return { ok: false, error: last };
+    return force ? null : GEO.data;
   }
 
   /* -------- 文本请求（master.m3u8 用；失败不重试，交给调用方兜底） -------- */
@@ -520,10 +585,11 @@ export default class AV01 extends Spider {
       '&ip=' + encodeURIComponent(str(geo.ip)) +
       (geo.comp ? '&comp=true' : '');
     const path = '/api/v1/videos/' + vid + '/cdn-access?' + q;
-    let r = await this.api(path, { base: CDN_API, referer: videoUrl(vid), timeout: 8000, callTimeout: 12000 });
-    if (!r.ok) r = await this.api(path, { referer: videoUrl(vid), timeout: 8000, callTimeout: 12000 });
-    if (r.ok && r.data && r.data.access_token) return r.data;
-    return null;
+    const primary = await this.api(path, { base: CDN_API, referer: videoUrl(vid), timeout: 8000, callTimeout: 12000 });
+    if (primary.ok && primary.data && primary.data.access_token) return primary.data;
+    const fallback = await this.api(path, { referer: videoUrl(vid), timeout: 8000, callTimeout: 12000 });
+    if (fallback.ok && fallback.data && fallback.data.access_token) return fallback.data;
+    return { error: 'cdn-access 主地址 ' + (primary.error || '无 token') + '；主站回退 ' + (fallback.error || '无 token') };
   }
 
   toItem(v, token) {
@@ -537,6 +603,9 @@ export default class AV01 extends Spider {
 
   async categoryContent(tid, pg) {
     const page = Math.max(1, Number(pg) || 1);
+    if (str(tid) === 'tools') {
+      return { list: [{ vod_id: 'diag:av01-auth', vod_name: 'AV01 鉴权诊断', vod_remarks: '点开查看', vod_content: this.lastError || '请先完成 AV01 站点验证，再刷新列表并重试播放。' }], page: 1, pagecount: 1, limit: 1, total: 1 };
+    }
     const type = /^(?:latest|hottest)$/.test(str(tid)) ? str(tid) : 'latest';
     const r = await this.api('/api/v1/videos/types/' + type + '?page=' + page + '&limit=' + LIMIT);
     if (!r.ok) {
@@ -649,14 +718,16 @@ export default class AV01 extends Spider {
     }
     const geo = await this.getGeo(true);
     if (!geo) {
-      return { parse: 1, url: pageUrl, header: header, msg: '取不到站点鉴权信息（geo 接口失败），已改用网页嗅探' };
+      this.lastError = 'geo 接口未返回当前网络凭证；请先点 AV01「打开站点验证」，完成后刷新列表并重试。';
+      return { parse: 1, url: pageUrl, header: header, msg: this.lastError };
     }
     // hb = SHA-256(storage_base + "|" + hls_layout) 前 16 位十六进制（站点前端同款）
     const hb = sha256Hex(str(meta.storage_base) + '|' + (meta.hls_layout == null ? 0 : meta.hls_layout)).slice(0, 16);
 
     const cdn = await this.cdnAccess(vid, geo);
     if (!cdn || !cdn.access_token) {
-      return { parse: 1, url: pageUrl, header: header, msg: 'cdn-access 没有返回 access_token，已改用网页嗅探' };
+      this.lastError = (cdn && cdn.error) || 'cdn-access 没有返回 access_token';
+      return { parse: 1, url: pageUrl, header: header, msg: this.lastError };
     }
     const token = str(cdn.access_token);
     const payload = jwtPayload(token);
