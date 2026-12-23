@@ -170,6 +170,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "avple_v1",
+      "name": "Avple",
+      "type": 3,
+      "api": "./avple.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -478,7 +487,7 @@
         "bkcdn.net"
       ],
       "regex": [
-        ".*\\\\.(?:m3u8|mp4|ts|png)(?:\\\\?.*)?"
+        ".*\\.(?:m3u8|mp4|ts|png)(?:\\?.*)?"
       ],
       "exclude": [
         ".*(?:/api/hop/|magsrv|tsyndicate|playhubconnect|pncloudfl|/ads/).*"
@@ -497,6 +506,20 @@
       ],
       "exclude": [
         ".*(?:preview\\.mp4|_preview|vast\\.yomeno|googletagmanager|video-placeholder).*"
+      ]
+    },
+    {
+      "name": "Avple 播放链路",
+      "hosts": [
+        "avple.tv",
+        "asserts.avple.tv",
+        "cdnedge.live"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|ts|mp4|webp|jpg)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:googletagmanager|google-analytics|mavrtracktor|pxltag|uuidksinc|popunder).*"
       ]
     }
   ],
@@ -1110,6 +1133,13 @@
         "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "Accept": "*/*",
         "Referer": "https://ppp.porn/"
+      }
+    },
+    {
+      "host": "avple.tv",
+      "header": {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9"
       }
     }
   ]
