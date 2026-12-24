@@ -308,6 +308,52 @@ function sortedSources(movie) {
   return list;
 }
 
+/* ---------- 播放包装 ----------
+ * 直接把 index.txt（media playlist）交给播放器时，部分设备的 ExoPlayer 会在准备阶段
+ * 只认出音频轨，表现是“有声音没画面，拖回开头重载才有画面”。
+ * 站点自己的播放器也是先生成 master playlist 再交给播放器；这里用几百字节的
+ * data URI master 把 RESOLUTION / CODECS / BANDWIDTH 提前告诉播放器，
+ * 子列表仍然是 static 上的 index.txt，key 与分片仍由播放器按媒体列表 URL 解析。
+ */
+function masterMeta(type) {
+  const label = qualityOf(type).label;
+  if (label === '4K') return { bandwidth: 15000000, resolution: '3840x2160', codecs: 'avc1.640033,mp4a.40.2' };
+  if (label === '1080P') return { bandwidth: 6000000, resolution: '1920x1080', codecs: 'avc1.4d4028,mp4a.40.2' };
+  if (label === '720P') return { bandwidth: 3000000, resolution: '1280x720', codecs: 'avc1.4d401f,mp4a.40.2' };
+  if (label === '480P') return { bandwidth: 1000000, resolution: '854x480', codecs: 'avc1.4d401f,mp4a.40.2' };
+  if (label === '240P') return { bandwidth: 400000, resolution: '426x240', codecs: 'avc1.4d4015,mp4a.40.2' };
+  return { bandwidth: 2000000, resolution: '1280x720', codecs: 'avc1.4d401f,mp4a.40.2' };
+}
+
+function base64Ascii(s) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const text = str(s);
+  let out = '';
+  for (let i = 0; i < text.length; i += 3) {
+    const a = text.charCodeAt(i) & 0xff;
+    const b = i + 1 < text.length ? text.charCodeAt(i + 1) & 0xff : 0;
+    const c = i + 2 < text.length ? text.charCodeAt(i + 2) & 0xff : 0;
+    const n = (a << 16) | (b << 8) | c;
+    out += chars.charAt((n >> 18) & 63);
+    out += chars.charAt((n >> 12) & 63);
+    out += i + 1 < text.length ? chars.charAt((n >> 6) & 63) : '=';
+    out += i + 2 < text.length ? chars.charAt(n & 63) : '=';
+  }
+  return out;
+}
+
+function masterDataUri(mediaUrl, type) {
+  const m = masterMeta(type);
+  const lines = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXT-X-INDEPENDENT-SEGMENTS',
+    '#EXT-X-STREAM-INF:BANDWIDTH=' + m.bandwidth + ',RESOLUTION=' + m.resolution + ',CODECS="' + m.codecs + '"',
+    mediaUrl
+  ];
+  return 'data:application/vnd.apple.mpegurl;base64,' + base64Ascii(lines.join('\n') + '\n');
+}
+
 /* ---------- 字幕 ---------- */
 function langKey(lang) { return str(lang).toLowerCase().replace(/_/g, '-'); }
 
@@ -604,7 +650,7 @@ export default class GetAV extends Spider {
     const subs = buildSubs(movie.subtitles);
     const res = {
       parse: 0,
-      url: playUrl,
+      url: masterDataUri(playUrl, chosen.type),
       header: header,
       format: 'application/x-mpegURL'
     };
