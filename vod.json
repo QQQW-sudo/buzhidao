@@ -188,6 +188,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "coser_v1",
+      "name": "Coser.TV",
+      "type": 3,
+      "api": "./coser.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -543,6 +552,23 @@
       ],
       "exclude": [
         ".*(?:preview\\.mp4|_preview|sprites/|googletagmanager|google-analytics|t\\.camsk5\\.com).*"
+      ]
+    },
+    {
+      "name": "Coser.TV 播放链路",
+      "hosts": [
+        "coser.tv",
+        "streamtape.com",
+        "tapecontent.net",
+        "mixdrop.ag",
+        "mxdrop.st",
+        "mxcontent.net"
+      ],
+      "regex": [
+        ".*\\.(?:mp4|m3u8|ts)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:ads\\.coser\\.tv|preview\\.webp|/static/|/cdn-cgi/).*"
       ]
     }
   ],
@@ -1189,6 +1215,55 @@
         "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "Accept": "*/*",
         "Referer": "https://getav.co/"
+      }
+    },
+    {
+      "host": "coser.tv",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://coser.tv/zh-hans/"
+      }
+    },
+    {
+      "host": "streamtape.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://streamtape.com/"
+      }
+    },
+    {
+      "host": "tapecontent.net",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://streamtape.com/"
+      }
+    },
+    {
+      "host": "mixdrop.ag",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://mixdrop.ag/"
+      }
+    },
+    {
+      "host": "mxdrop.st",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://mixdrop.ag/"
+      }
+    },
+    {
+      "host": "mxcontent.net",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://mixdrop.ag/"
       }
     }
   ]
