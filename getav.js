@@ -594,13 +594,16 @@ export default class GetAV extends Spider {
       const srcs = sortedSources(movie);
       const froms = [];
       const urls = [];
-      const seenType = {};
+      const seenLine = {};
       for (let k = 0; k < srcs.length; k++) {
         const it = srcs[k];
         const type = str(it.raw.type);
-        const key = type.toLowerCase();
-        if (!type || seenType[key]) continue;
-        seenType[key] = 1;
+        // 同一画质可能同时有 uc-ltx / uc-uc 等多个 type（站点把它们归为同一源族），
+        // 直接按 type 去重会生成两条同名线路（看起来像同时选中两个画质源）。
+        // sortedSources 已按 源族→画质→priority 排序，这里按「源族+画质」只保留优先级最高的一条。
+        const key = it.fam.label + '|' + (it.q.label || type.toLowerCase());
+        if (!type || seenLine[key]) continue;
+        seenLine[key] = 1;
         const name = ('GetAV ' + it.fam.label + (it.q.label ? ' ' + it.q.label : '')).trim();
         froms.push(name);
         urls.push('正片$' + slug + '|' + type);
