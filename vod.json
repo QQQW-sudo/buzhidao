@@ -179,6 +179,15 @@
       "searchable": 1,
       "quickSearch": 1,
       "changeable": 1
+    },
+    {
+      "key": "getav_v1",
+      "name": "GetAV",
+      "type": 3,
+      "api": "./getav.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "changeable": 1
     }
   ],
   "rules": [
@@ -520,6 +529,20 @@
       ],
       "exclude": [
         ".*(?:googletagmanager|google-analytics|mavrtracktor|pxltag|uuidksinc|popunder).*"
+      ]
+    },
+    {
+      "name": "GetAV 播放链路",
+      "hosts": [
+        "getav.co",
+        "getav.net",
+        "static.worldstatic.com"
+      ],
+      "regex": [
+        ".*\\.(?:m3u8|txt|woff2?|ts|mp4)(?:\\?.*)?"
+      ],
+      "exclude": [
+        ".*(?:preview\\.mp4|_preview|sprites/|googletagmanager|google-analytics|t\\.camsk5\\.com).*"
       ]
     }
   ],
@@ -1140,6 +1163,32 @@
       "header": {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9"
+      }
+    },
+    {
+      "host": "getav.co",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://getav.co/"
+      }
+    },
+    {
+      "host": "getav.net",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+        "Referer": "https://getav.net/"
+      }
+    },
+    {
+      "host": "static.worldstatic.com",
+      "header": {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14, Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+        "Accept": "*/*",
+        "Referer": "https://getav.co/"
       }
     }
   ]
